@@ -5,7 +5,7 @@ plugins {
 
 android {
     namespace = "com.neta.player"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "com.neta.player"
@@ -38,6 +38,7 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:1.11.1")
     implementation("androidx.media3:media3-session:1.11.1")
     implementation("io.github.kyant0:backdrop:1.0.6")
+    implementation("com.github.MetrolistGroup.innertubex:innertubex-android:v0.7.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
