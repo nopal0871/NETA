@@ -37,7 +37,7 @@ import com.kyant.backdrop.effects.vibrancy
 import com.neta.player.R
 
 private const val HERO_URL =
-    "https://videotourl.com/videos/1796708401258-6ace9205-05b8-44e0-a542-fa266784893a.mp4"
+    "https://videotourl.com/videos/1796715008215-024c332b-b700-4068-bc75-043df3837fa9.mp4"
 
 private val socialLinks = listOf(
     "Instagram" to "https://www.instagram.com/nopda1_",
