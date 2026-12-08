@@ -13,7 +13,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -29,10 +28,7 @@ fun ProfileScreen() {
     BackHandler(enabled = showDeveloper) { showDeveloper = false }
 
     if (showDeveloper) {
-        Page("About Developer") {
-            TextButton(onClick = { showDeveloper = false }) { Text("Back") }
-            Item("COLA", "Developer of NETA")
-        }
+        DeveloperScreen(onBack = { showDeveloper = false })
     } else {
         Page("Profile") {
             Item("Appearance", "Follows system theme")
