@@ -35,22 +35,30 @@ import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
 import com.neta.player.R
-
-private const val HERO_URL =
-    "https://videotourl.com/videos/1796715008215-024c332b-b700-4068-bc75-043df3837fa9.mp4"
-
-private val socialLinks = listOf(
-    "Instagram" to "https://www.instagram.com/nopda1_",
-    "TikTok" to "https://www.tiktok.com/@colaaselole"
-)
+import com.neta.player.data.*
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.text.style.TextOverflow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 fun DeveloperScreen(onBack: () -> Unit) {
     val uri = LocalUriHandler.current
     val backdrop = rememberLayerBackdrop()
+    val context = LocalContext.current.applicationContext
+    val config by produceState(initialValue = cachedConfig(context)) {
+        withContext(Dispatchers.IO) { fetchConfig(context) }?.let { value = it }
+    }
 
     Box(Modifier.fillMaxSize()) {
-        HeroVideo(Modifier.fillMaxSize().layerBackdrop(backdrop))
+        Box(Modifier.fillMaxSize().layerBackdrop(backdrop)) {
+            key(config.videoUrl, config.muted, config.loop) {
+                HeroVideo(config, Modifier.fillMaxSize())
+            }
+        }
 
         Glass(backdrop, Modifier.align(Alignment.TopStart).padding(16.dp), onBack) {
             Text("‹  Back", Modifier.padding(horizontal = 18.dp, vertical = 12.dp))
@@ -70,21 +78,31 @@ fun DeveloperScreen(onBack: () -> Unit) {
                     horizontalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     Image(
-                        painter = painterResource(R.drawable.dev_avatar),
+                        painter = remoteImage(config.avatarUrl, R.drawable.dev_avatar),
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.size(64.dp).clip(CircleShape)
                     )
                     Column {
-                        Text("COLA", style = MaterialTheme.typography.headlineSmall)
-                        Text("Developer of NETA")
+                        Text(config.name, style = MaterialTheme.typography.headlineSmall)
+                        if (config.role.isNotBlank()) Text(config.role)
+                        if (config.bio.isNotBlank()) {
+                            Text(
+                                config.bio,
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                socialLinks.forEach { (label, url) ->
-                    Glass(backdrop, Modifier.weight(1f), { uri.openUri(url) }) {
-                        Text(label, Modifier.align(Alignment.Center).padding(16.dp))
+            config.links.chunked(2).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    row.forEach { (label, url) ->
+                        Glass(backdrop, Modifier.weight(1f), { runCatching { uri.openUri(url) } }) {
+                            Text(label, Modifier.align(Alignment.Center).padding(16.dp))
+                        }
                     }
                 }
             }
@@ -125,16 +143,16 @@ private fun Glass(
 }
 
 @Composable
-private fun HeroVideo(modifier: Modifier) {
+private fun HeroVideo(config: DeveloperConfig, modifier: Modifier) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     var ratio by remember { mutableFloatStateOf(1f) }
     var ready by remember { mutableStateOf(false) }
     val player = remember {
         ExoPlayer.Builder(context).build().apply {
-            setMediaItem(MediaItem.fromUri(HERO_URL))
-            volume = 0f
-            repeatMode = Player.REPEAT_MODE_ONE
+            config.videoUrl?.let { setMediaItem(MediaItem.fromUri(it)) }
+            volume = if (config.muted) 0f else 1f
+            repeatMode = if (config.loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
             prepare()
         }
     }
@@ -175,11 +193,24 @@ private fun HeroVideo(modifier: Modifier) {
         )
         if (!ready) {
             Image(
-                painter = painterResource(R.drawable.dev_hero),
+                painter = remoteImage(config.posterUrl, R.drawable.dev_hero),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.matchParentSize()
             )
         }
     }
+}
+
+@Composable
+private fun remoteImage(url: String?, fallback: Int): Painter {
+    val context = LocalContext.current.applicationContext
+    val image by produceState<ImageBitmap?>(null, url) {
+        value = null
+        if (url != null) {
+            withContext(Dispatchers.IO) { cachedImage(context, url) }?.let { value = it.asImageBitmap() }
+            withContext(Dispatchers.IO) { fetchImage(context, url) }?.let { value = it.asImageBitmap() }
+        }
+    }
+    return image?.let { BitmapPainter(it) } ?: painterResource(fallback)
 }
