@@ -26,10 +26,11 @@ android {
 }
 
 dependencies {
-    val composeBom = platform("androidx.compose:compose-bom:2026.12.00")
+    // Keep Compose on the API-36-compatible stable line for this CI SDK.
+    val composeBom = platform("androidx.compose:compose-bom:2026.03.00")
 
     implementation(composeBom)
-    implementation("androidx.activity:activity-compose:1.13.0")
+    implementation("androidx.activity:activity-compose:1.12.2")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
