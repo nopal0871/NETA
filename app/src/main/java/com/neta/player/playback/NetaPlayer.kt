@@ -19,6 +19,7 @@ import androidx.media3.common.Player
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import com.metrolist.innertubex.InnerTube
 import com.metrolist.innertubex.cipher.PlayerConfigRepository
@@ -57,6 +58,9 @@ object NetaPlayer {
     private var job: Job? = null
     private var queue = emptyList<Track>()
     private var radioJob: Job? = null
+    private var prefetchJob: Job? = null
+    private var prefetchingId: String? = null
+    private var preparedId: String? = null
     private var appContext: Context? = null
     private val scope = MainScope()
     private var connection: ListenableFuture<MediaController>? = null
@@ -94,6 +98,14 @@ object NetaPlayer {
                     if (playbackState == Player.STATE_ENDED) next()
                 }
 
+                override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                    if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED &&
+                        mediaItem?.mediaId == preparedId
+                    ) {
+                        advanced()
+                    }
+                }
+
                 override fun onIsPlayingChanged(playing: Boolean) {
                     isPlaying = playing
                 }
@@ -115,6 +127,7 @@ object NetaPlayer {
         connectSession(context.applicationContext)
         job?.cancel()
         if (exo.isPlaying) exo.pause()
+        clearPrepared()
         current = track
         if (queue.indexOfFirst { it.videoId == track.videoId } >= queue.size - 3) refill()
         error = null
@@ -126,9 +139,7 @@ object NetaPlayer {
         job = scope.launch {
             try {
                 val stream = withContext(Dispatchers.IO) { resolve(track.videoId) }
-                val source = ProgressiveMediaSource.Factory(sourceFactory(stream))
-                    .createMediaSource(mediaItem(track, stream.audioUrl))
-                exo.setMediaSource(source)
+                exo.setMediaSource(mediaSource(track, stream))
                 exo.prepare()
                 exo.play()
             } catch (e: CancellationException) {
@@ -138,6 +149,7 @@ object NetaPlayer {
             }
             loading = false
             if (lock.isHeld) lock.release()
+            prepareNext()
         }
     }
 
@@ -190,7 +202,58 @@ object NetaPlayer {
         val index = currentIndex()
         if (index < 0) return
         val target = queue.getOrNull(index + delta)
+        val exo = player
+        if (delta > 0 && exo != null && !loading && error == null &&
+            target != null && target.videoId == preparedId && exo.hasNextMediaItem()
+        ) {
+            exo.seekToNextMediaItem()
+            exo.play()
+            return
+        }
         if (target != null) play(context, target) else if (delta > 0) refill(advance = true)
+    }
+
+    private fun mediaSource(track: Track, stream: ExtractedStream): MediaSource =
+        ProgressiveMediaSource.Factory(sourceFactory(stream))
+            .createMediaSource(mediaItem(track, stream.audioUrl))
+
+    // Ambil stream lagu berikutnya selagi lagu sekarang masih diputar.
+    private fun prepareNext() {
+        val exo = player ?: return
+        if (loading || error != null || preparedId != null) return
+        val seed = current ?: return
+        val target = queue.getOrNull(currentIndex() + 1) ?: return
+        if (prefetchJob?.isActive == true && prefetchingId == target.videoId) return
+        prefetchJob?.cancel()
+        prefetchingId = target.videoId
+        prefetchJob = scope.launch {
+            val stream = try {
+                withContext(Dispatchers.IO) { resolve(target.videoId) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                return@launch // Dicoba lagi saat lagu sekarang selesai.
+            }
+            if (current?.videoId != seed.videoId || exo.mediaItemCount != 1) return@launch
+            exo.addMediaSource(mediaSource(target, stream))
+            preparedId = target.videoId
+        }
+    }
+
+    private fun clearPrepared() {
+        prefetchJob?.cancel()
+        preparedId = null
+        val exo = player ?: return
+        if (exo.mediaItemCount > 1) exo.removeMediaItems(1, exo.mediaItemCount)
+    }
+
+    private fun advanced() {
+        val track = queue.firstOrNull { it.videoId == preparedId } ?: return
+        preparedId = null
+        current = track
+        player?.removeMediaItem(0)
+        if (currentIndex() >= queue.size - 3) refill()
+        prepareNext()
     }
 
     private fun titleKey(track: Track): String {
@@ -217,6 +280,7 @@ object NetaPlayer {
                 val target = queue.getOrNull(currentIndex() + 1)
                 if (context != null && target != null) play(context, target)
             }
+            prepareNext()
         }
     }
 
