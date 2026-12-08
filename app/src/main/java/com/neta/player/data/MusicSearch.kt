@@ -16,9 +16,10 @@ data class Track(
 
 private const val VERSION = "1.20250101.01.00"
 private const val SONGS_ONLY = "EgWKAQIIAWoKEAkQChAFEAMQBA=="
+private const val VIDEOS_ONLY = "EgWKAQIQAWoKEAkQChAFEAMQBA=="
 private val DURATION = Regex("(\\d+:)?\\d{1,2}:\\d{2}")
 
-fun searchSongs(query: String): List<Track> {
+fun searchSongs(query: String, videos: Boolean = false): List<Track> {
     val client = JSONObject()
         .put("clientName", "WEB_REMIX")
         .put("clientVersion", VERSION)
@@ -27,7 +28,7 @@ fun searchSongs(query: String): List<Track> {
     val body = JSONObject()
         .put("context", JSONObject().put("client", client))
         .put("query", query)
-        .put("params", SONGS_ONLY)
+        .put("params", if (videos) VIDEOS_ONLY else SONGS_ONLY)
 
     val connection = URL("https://music.youtube.com/youtubei/v1/search?prettyPrint=false")
         .openConnection() as HttpURLConnection

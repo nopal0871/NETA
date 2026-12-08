@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -37,6 +38,7 @@ private object SearchState {
     var submitted by mutableStateOf("")
     var loaded by mutableStateOf("")
     var attempt by mutableIntStateOf(0)
+    var videos by mutableStateOf(false)
     var results by mutableStateOf(emptyList<Track>())
     var message by mutableStateOf("Search for a song or artist")
 }
@@ -52,7 +54,7 @@ fun SearchScreen() {
         val query = state.submitted
         if (query.isEmpty() || state.loaded == query) return@LaunchedEffect
         try {
-            state.results = withContext(Dispatchers.IO) { searchSongs(query) }
+            state.results = withContext(Dispatchers.IO) { searchSongs(query, state.videos) }
             state.message = if (state.results.isEmpty()) "No results" else ""
         } catch (e: CancellationException) {
             throw e
@@ -79,6 +81,23 @@ fun SearchScreen() {
                 state.attempt++
             })
         )
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("Songs" to false, "Videos" to true).forEach { (label, videos) ->
+                FilterChip(
+                    selected = state.videos == videos,
+                    onClick = {
+                        if (state.videos != videos) {
+                            state.videos = videos
+                            state.results = emptyList()
+                            state.loaded = ""
+                            state.attempt++
+                        }
+                    },
+                    label = { Text(label) }
+                )
+            }
+        }
 
         val loading = state.submitted.isNotEmpty() && state.loaded != state.submitted
         if (loading || state.message.isNotEmpty()) {
