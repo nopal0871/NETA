@@ -130,7 +130,7 @@ private fun TrackRow(track: Track) {
     val context = LocalContext.current
 
     Row(
-        modifier = Modifier.fillMaxWidth().clickable { NetaPlayer.play(context, track) }.padding(vertical = 8.dp),
+        modifier = Modifier.fillMaxWidth().clickable { NetaPlayer.play(context, track, SearchState.results) }.padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {

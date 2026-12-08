@@ -55,6 +55,9 @@ fun MiniPlayer(backdrop: Backdrop, modifier: Modifier = Modifier) {
                 overflow = TextOverflow.Ellipsis
             )
         }
+        IconButton(onClick = { NetaPlayer.previous() }) {
+            Icon(painterResource(R.drawable.ic_previous), "Previous", tint = colors.onSurface)
+        }
         if (NetaPlayer.loading) {
             CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp), strokeWidth = 2.dp)
         } else {
@@ -65,6 +68,9 @@ fun MiniPlayer(backdrop: Backdrop, modifier: Modifier = Modifier) {
                     tint = colors.onSurface
                 )
             }
+        }
+        IconButton(onClick = { NetaPlayer.next() }) {
+            Icon(painterResource(R.drawable.ic_next), "Next", tint = colors.onSurface)
         }
     }
 }

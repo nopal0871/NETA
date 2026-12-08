@@ -3,6 +3,7 @@ package com.neta.player.playback
 import android.content.ComponentName
 import android.content.Context
 import android.net.Uri
+import android.os.PowerManager
 import androidx.media3.common.MediaMetadata
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -53,6 +54,8 @@ object NetaPlayer {
 
     private var player: ExoPlayer? = null
     private var job: Job? = null
+    private var queue = emptyList<Track>()
+    private var appContext: Context? = null
     private val scope = MainScope()
     private var connection: ListenableFuture<MediaController>? = null
 
@@ -85,6 +88,10 @@ object NetaPlayer {
             created.setHandleAudioBecomingNoisy(true)
             created.setWakeMode(C.WAKE_MODE_NETWORK)
             created.addListener(object : Player.Listener {
+                override fun onPlaybackStateChanged(playbackState: Int) {
+                    if (playbackState == Player.STATE_ENDED) next()
+                }
+
                 override fun onIsPlayingChanged(playing: Boolean) {
                     isPlaying = playing
                 }
@@ -96,19 +103,24 @@ object NetaPlayer {
             player = created
         }
 
-    fun play(context: Context, track: Track) {
+    fun play(context: Context, track: Track, list: List<Track>? = null) {
         val exo = exo(context)
+        appContext = context.applicationContext
+        if (list != null) queue = list
         if (current?.videoId == track.videoId && error == null) {
             if (!loading) toggle()
             return
         }
         connectSession(context.applicationContext)
         job?.cancel()
-        exo.stop()
-        exo.clearMediaItems()
+        if (exo.isPlaying) exo.pause()
         current = track
         error = null
         loading = true
+        val lock = context.applicationContext.getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "neta:resolve")
+        lock.setReferenceCounted(false)
+        lock.acquire(30_000)
         job = scope.launch {
             try {
                 val stream = withContext(Dispatchers.IO) { resolve(track.videoId) }
@@ -123,6 +135,7 @@ object NetaPlayer {
                 error = "${e.javaClass.simpleName}: ${e.message}"
             }
             loading = false
+            if (lock.isHeld) lock.release()
         }
     }
 
@@ -150,6 +163,21 @@ object NetaPlayer {
             .setUri(url)
             .setMediaMetadata(metadata)
             .build()
+    }
+
+    fun next() = step(1)
+
+    fun previous() {
+        val exo = player ?: return
+        if (!loading && exo.currentPosition > 3000) exo.seekTo(0) else step(-1)
+    }
+
+    private fun step(delta: Int) {
+        val context = appContext ?: return
+        val index = queue.indexOfFirst { it.videoId == current?.videoId }
+        if (index < 0) return
+        val target = queue.getOrNull(index + delta) ?: return
+        play(context, target)
     }
 
     fun toggle() {
