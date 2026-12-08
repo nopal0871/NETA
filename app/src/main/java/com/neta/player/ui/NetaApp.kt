@@ -62,6 +62,16 @@ fun NetaApp() {
                 else Text(selected.label, style = MaterialTheme.typography.headlineMedium)
             }
 
+            if (selected != NetaTab.Profile) {
+                MiniPlayer(
+                    backdrop,
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(start = 20.dp, end = 20.dp, bottom = 90.dp)
+                )
+            }
+
             Row(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)

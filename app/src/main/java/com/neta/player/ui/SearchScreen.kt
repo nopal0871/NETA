@@ -4,6 +4,7 @@ import android.graphics.BitmapFactory
 import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -28,6 +29,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.neta.player.data.Track
 import com.neta.player.data.searchSongs
+import com.neta.player.playback.NetaPlayer
+import androidx.compose.ui.platform.LocalContext
 import java.net.URL
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -106,7 +109,7 @@ fun SearchScreen() {
                 else Text(state.message, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         } else {
-            LazyColumn(contentPadding = PaddingValues(bottom = 130.dp)) {
+            LazyColumn(contentPadding = PaddingValues(bottom = 210.dp)) {
                 items(state.results, key = { it.videoId }) { TrackRow(it) }
             }
         }
@@ -124,9 +127,10 @@ private fun TrackRow(track: Track) {
         }?.also { artwork.put(url, it) }
     }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val context = LocalContext.current
 
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        modifier = Modifier.fillMaxWidth().clickable { NetaPlayer.play(context, track) }.padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {

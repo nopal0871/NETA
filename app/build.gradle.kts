@@ -39,6 +39,9 @@ dependencies {
     implementation("androidx.media3:media3-session:1.11.1")
     implementation("io.github.kyant0:backdrop:1.0.6")
     implementation("com.github.MetrolistGroup.innertubex:innertubex-android:v0.7.0")
+    implementation("io.ktor:ktor-client-okhttp:3.5.2")
+    implementation("io.ktor:ktor-client-content-negotiation:3.5.2")
+    implementation("io.ktor:ktor-serialization-kotlinx-json:3.5.2")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
