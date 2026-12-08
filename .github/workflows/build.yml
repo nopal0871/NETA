@@ -32,12 +32,22 @@ jobs:
       - name: Install Android SDK
         run: sdkmanager "platforms;android-37.0"
 
-      - name: Build Debug APK
-        run: ./gradlew assembleDebug
+      - name: Prepare signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          test -n "$KEYSTORE_BASE64"
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/neta.jks"
+
+      - name: Build Release APK
+        env:
+          KEYSTORE_FILE: ${{ runner.temp }}/neta.jks
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: ./gradlew assembleRelease
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: neta-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          name: neta-release-apk
+          path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
