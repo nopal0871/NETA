@@ -57,6 +57,7 @@ fun NetaApp() {
                 contentAlignment = Alignment.Center
             ) {
                 if (selected == NetaTab.Profile) ProfileScreen()
+                else if (selected == NetaTab.Search) SearchScreen()
                 else Text(selected.label, style = MaterialTheme.typography.headlineMedium)
             }
 

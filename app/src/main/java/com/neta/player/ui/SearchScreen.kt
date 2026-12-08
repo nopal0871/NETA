@@ -1,0 +1,129 @@
+package com.neta.player.ui
+
+import android.graphics.BitmapFactory
+import android.util.LruCache
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.neta.player.data.Track
+import com.neta.player.data.searchSongs
+import java.net.URL
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+private object SearchState {
+    var query by mutableStateOf("")
+    var submitted by mutableStateOf("")
+    var loaded by mutableStateOf("")
+    var attempt by mutableIntStateOf(0)
+    var results by mutableStateOf(emptyList<Track>())
+    var message by mutableStateOf("Search for a song or artist")
+}
+
+private val artwork = LruCache<String, ImageBitmap>(60)
+
+@Composable
+fun SearchScreen() {
+    val focus = LocalFocusManager.current
+    val state = SearchState
+
+    LaunchedEffect(state.attempt, state.submitted) {
+        val query = state.submitted
+        if (query.isEmpty() || state.loaded == query) return@LaunchedEffect
+        try {
+            state.results = withContext(Dispatchers.IO) { searchSongs(query) }
+            state.message = if (state.results.isEmpty()) "No results" else ""
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            state.results = emptyList()
+            state.message = "Search failed: ${e.message}"
+        }
+        state.loaded = query
+    }
+
+    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
+        OutlinedTextField(
+            value = state.query,
+            onValueChange = { state.query = it },
+            modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+            placeholder = { Text("Search songs") },
+            singleLine = true,
+            shape = RoundedCornerShape(28.dp),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = {
+                focus.clearFocus()
+                state.submitted = state.query.trim()
+                state.loaded = ""
+                state.attempt++
+            })
+        )
+
+        val loading = state.submitted.isNotEmpty() && state.loaded != state.submitted
+        if (loading || state.message.isNotEmpty()) {
+            Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                if (loading) CircularProgressIndicator()
+                else Text(state.message, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        } else {
+            LazyColumn(contentPadding = PaddingValues(bottom = 130.dp)) {
+                items(state.results, key = { it.videoId }) { TrackRow(it) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrackRow(track: Track) {
+    val image by produceState(track.thumbnailUrl?.let { artwork.get(it) }, track.thumbnailUrl) {
+        val url = track.thumbnailUrl ?: return@produceState
+        value = artwork.get(url) ?: withContext(Dispatchers.IO) {
+            runCatching {
+                URL(url).openStream().use { BitmapFactory.decodeStream(it) }?.asImageBitmap()
+            }.getOrNull()
+        }?.also { artwork.put(url, it) }
+    }
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Box(
+            Modifier.size(52.dp).clip(RoundedCornerShape(10.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+        ) {
+            image?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+        }
+        Column(Modifier.weight(1f)) {
+            Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                track.artist, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodySmall, color = muted
+            )
+        }
+        Text(track.duration, style = MaterialTheme.typography.bodySmall, color = muted)
+    }
+}
