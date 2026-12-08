@@ -1,7 +1,8 @@
 package com.neta.player.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import com.neta.player.ui.components.NetaGlassSurface
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -11,7 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -64,15 +64,9 @@ private fun Page(title: String, content: @Composable ColumnScope.() -> Unit) {
 
 @Composable
 private fun Item(title: String, subtitle: String, onClick: (() -> Unit)? = null) {
-    Surface(
-        onClick = { onClick?.invoke() },
-        enabled = onClick != null,
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-    ) {
-        Column(Modifier.padding(18.dp)) {
+    NetaGlassSurface(modifier = Modifier.fillMaxWidth()) {
+        val click = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
+        Column(Modifier.fillMaxWidth().then(click).padding(18.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
             Text(
                 subtitle,
