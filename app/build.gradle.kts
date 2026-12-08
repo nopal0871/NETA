@@ -5,7 +5,7 @@ plugins {
 
 android {
     namespace = "com.neta.player"
-    compileSdk = 37
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.neta.player"
