@@ -29,7 +29,7 @@ private val socialLinks = listOf(
 fun DeveloperScreen(onBack: () -> Unit) {
     val uri = LocalUriHandler.current
     Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 140.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         TextButton(onClick = onBack) { Text("‹  Back") }
@@ -59,6 +59,7 @@ fun DeveloperScreen(onBack: () -> Unit) {
                 }
             }
         }
+        Spacer(Modifier.height(0.dp))
         socialLinks.forEach { (label, url) ->
             NetaGlassSurface(Modifier.fillMaxWidth()) {
                 Text(label, Modifier.fillMaxWidth().clickable { uri.openUri(url) }.padding(18.dp))
