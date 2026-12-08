@@ -30,6 +30,7 @@ import com.metrolist.innertubex.extraction.ExtractedStream
 import com.metrolist.innertubex.extraction.InnerTubeExtractor
 import com.metrolist.innertubex.extraction.YtConfigParserImpl
 import com.neta.player.data.Track
+import com.neta.player.data.radioFor
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
@@ -55,6 +56,7 @@ object NetaPlayer {
     private var player: ExoPlayer? = null
     private var job: Job? = null
     private var queue = emptyList<Track>()
+    private var radioJob: Job? = null
     private var appContext: Context? = null
     private val scope = MainScope()
     private var connection: ListenableFuture<MediaController>? = null
@@ -103,10 +105,9 @@ object NetaPlayer {
             player = created
         }
 
-    fun play(context: Context, track: Track, list: List<Track>? = null) {
+    fun play(context: Context, track: Track) {
         val exo = exo(context)
         appContext = context.applicationContext
-        if (list != null) queue = list
         if (current?.videoId == track.videoId && error == null) {
             if (!loading) toggle()
             return
@@ -115,6 +116,7 @@ object NetaPlayer {
         job?.cancel()
         if (exo.isPlaying) exo.pause()
         current = track
+        if (queue.indexOfFirst { it.videoId == track.videoId } >= queue.size - 3) refill()
         error = null
         loading = true
         val lock = context.applicationContext.getSystemService(PowerManager::class.java)
@@ -168,16 +170,54 @@ object NetaPlayer {
     fun next() = step(1)
 
     fun previous() {
-        val exo = player ?: return
-        if (!loading && exo.currentPosition > 3000) exo.seekTo(0) else step(-1)
+        if (currentIndex() > 0) step(-1) else player?.seekTo(0)
     }
+
+    // Lagu pilihan pengguna: riwayat dipertahankan, antrean sesudahnya diganti radio.
+    fun select(context: Context, track: Track) {
+        appContext = context.applicationContext
+        if (current?.videoId != track.videoId) {
+            radioJob?.cancel()
+            queue = queue.take(currentIndex() + 1).filter { it.videoId != track.videoId } + track
+        }
+        play(context, track)
+    }
+
+    private fun currentIndex() = queue.indexOfFirst { it.videoId == current?.videoId }
 
     private fun step(delta: Int) {
         val context = appContext ?: return
-        val index = queue.indexOfFirst { it.videoId == current?.videoId }
+        val index = currentIndex()
         if (index < 0) return
-        val target = queue.getOrNull(index + delta) ?: return
-        play(context, target)
+        val target = queue.getOrNull(index + delta)
+        if (target != null) play(context, target) else if (delta > 0) refill(advance = true)
+    }
+
+    private fun titleKey(track: Track): String {
+        val full = track.title.lowercase().trim()
+        return full.substringBefore("(").substringBefore("[").trim().ifEmpty { full }
+    }
+
+    private fun refill(advance: Boolean = false) {
+        val seed = current ?: return
+        radioJob?.cancel()
+        radioJob = scope.launch {
+            val more = try {
+                withContext(Dispatchers.IO) { radioFor(seed.videoId) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                emptyList()
+            }
+            val ids = queue.map { it.videoId }.toHashSet()
+            val titles = queue.map { titleKey(it) }.toHashSet()
+            queue = queue + more.filter { ids.add(it.videoId) && titles.add(titleKey(it)) }
+            if (advance && current?.videoId == seed.videoId) {
+                val context = appContext
+                val target = queue.getOrNull(currentIndex() + 1)
+                if (context != null && target != null) play(context, target)
+            }
+        }
     }
 
     fun position(): Long = player?.currentPosition ?: 0L
