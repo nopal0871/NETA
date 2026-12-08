@@ -1,6 +1,12 @@
 package com.neta.player.playback
 
+import android.content.ComponentName
 import android.content.Context
+import android.net.Uri
+import androidx.media3.common.MediaMetadata
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.google.common.util.concurrent.ListenableFuture
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -48,6 +54,7 @@ object NetaPlayer {
     private var player: ExoPlayer? = null
     private var job: Job? = null
     private val scope = MainScope()
+    private var connection: ListenableFuture<MediaController>? = null
 
     private val http by lazy {
         HttpClient(OkHttp) {
@@ -67,7 +74,7 @@ object NetaPlayer {
         )
     }
 
-    private fun exo(context: Context): ExoPlayer = player ?: ExoPlayer.Builder(context.applicationContext)
+    internal fun exo(context: Context): ExoPlayer = player ?: ExoPlayer.Builder(context.applicationContext)
         .build()
         .also { created ->
             val attributes = AudioAttributes.Builder()
@@ -76,6 +83,7 @@ object NetaPlayer {
                 .build()
             created.setAudioAttributes(attributes, true)
             created.setHandleAudioBecomingNoisy(true)
+            created.setWakeMode(C.WAKE_MODE_NETWORK)
             created.addListener(object : Player.Listener {
                 override fun onIsPlayingChanged(playing: Boolean) {
                     isPlaying = playing
@@ -94,6 +102,7 @@ object NetaPlayer {
             if (!loading) toggle()
             return
         }
+        connectSession(context.applicationContext)
         job?.cancel()
         exo.stop()
         exo.clearMediaItems()
@@ -104,7 +113,7 @@ object NetaPlayer {
             try {
                 val stream = withContext(Dispatchers.IO) { resolve(track.videoId) }
                 val source = ProgressiveMediaSource.Factory(sourceFactory(stream))
-                    .createMediaSource(MediaItem.fromUri(stream.audioUrl))
+                    .createMediaSource(mediaItem(track, stream.audioUrl))
                 exo.setMediaSource(source)
                 exo.prepare()
                 exo.play()
@@ -115,6 +124,32 @@ object NetaPlayer {
             }
             loading = false
         }
+    }
+
+    // Controller ini yang membuat PlaybackService hidup dan menampilkan notifikasi.
+    private fun connectSession(context: Context) {
+        val existing = connection
+        if (existing != null) {
+            val alive = !existing.isDone || runCatching { existing.get().isConnected }.getOrDefault(false)
+            if (alive) return
+            MediaController.releaseFuture(existing)
+        }
+        val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
+        connection = MediaController.Builder(context, token).buildAsync()
+    }
+
+    private fun mediaItem(track: Track, url: String): MediaItem {
+        val artwork = track.thumbnailUrl?.replace(Regex("w\\d+-h\\d+"), "w544-h544")
+        val metadata = MediaMetadata.Builder()
+            .setTitle(track.title)
+            .setArtist(track.artist)
+            .setArtworkUri(artwork?.let { Uri.parse(it) })
+            .build()
+        return MediaItem.Builder()
+            .setMediaId(track.videoId)
+            .setUri(url)
+            .setMediaMetadata(metadata)
+            .build()
     }
 
     fun toggle() {
