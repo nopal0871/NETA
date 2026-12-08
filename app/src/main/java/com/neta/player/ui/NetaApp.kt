@@ -67,7 +67,8 @@ fun NetaApp() {
             modifier = Modifier.fillMaxSize().padding(padding),
             contentAlignment = Alignment.Center
         ) {
-            Text(
+            if (selected == NetaTab.Profile) ProfileScreen()
+            else Text(
                 text = selected.label,
                 style = MaterialTheme.typography.headlineMedium,
                 color = MaterialTheme.colorScheme.onBackground
