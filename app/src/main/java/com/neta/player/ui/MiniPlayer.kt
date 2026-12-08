@@ -1,6 +1,11 @@
 package com.neta.player.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.draw.clip
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -22,8 +27,10 @@ import com.kyant.backdrop.effects.vibrancy
 import com.neta.player.R
 import com.neta.player.playback.NetaPlayer
 
+internal var developerOpen by mutableStateOf(false)
+
 @Composable
-fun MiniPlayer(backdrop: Backdrop, modifier: Modifier = Modifier) {
+fun MiniPlayer(backdrop: Backdrop, onOpen: () -> Unit, modifier: Modifier = Modifier) {
     val track = NetaPlayer.current ?: return
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
@@ -42,6 +49,8 @@ fun MiniPlayer(backdrop: Backdrop, modifier: Modifier = Modifier) {
                 },
                 onDrawSurface = { drawRect(colors.surface.copy(alpha = 0.6f)) }
             )
+            .clip(shape)
+            .clickable(onClick = onOpen)
             .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

@@ -180,6 +180,14 @@ object NetaPlayer {
         play(context, target)
     }
 
+    fun position(): Long = player?.currentPosition ?: 0L
+
+    fun duration(): Long = player?.duration?.takeIf { it > 0 } ?: 0L
+
+    fun seekTo(positionMs: Long) {
+        player?.seekTo(positionMs)
+    }
+
     fun toggle() {
         val exo = player ?: return
         if (exo.playbackState == Player.STATE_ENDED) exo.seekTo(0)

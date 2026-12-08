@@ -48,6 +48,10 @@ import kotlinx.coroutines.withContext
 fun DeveloperScreen(onBack: () -> Unit) {
     val uri = LocalUriHandler.current
     val backdrop = rememberLayerBackdrop()
+    DisposableEffect(Unit) {
+        developerOpen = true
+        onDispose { developerOpen = false }
+    }
     val context = LocalContext.current.applicationContext
     val config by produceState(initialValue = cachedConfig(context)) {
         withContext(Dispatchers.IO) { fetchConfig(context) }?.let { value = it }

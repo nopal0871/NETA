@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.neta.player.R
+import com.neta.player.playback.NetaPlayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
@@ -41,6 +42,7 @@ private enum class NetaTab(val label: String, @DrawableRes val icon: Int) {
 fun NetaApp() {
     var selected by rememberSaveable { mutableStateOf(NetaTab.Home) }
     BackHandler(enabled = selected != NetaTab.Home) { selected = NetaTab.Home }
+    var showPlayer by rememberSaveable { mutableStateOf(false) }
 
     val colors = MaterialTheme.colorScheme
     val backdrop = rememberLayerBackdrop()
@@ -62,10 +64,11 @@ fun NetaApp() {
                 else Text(selected.label, style = MaterialTheme.typography.headlineMedium)
             }
 
-            if (selected != NetaTab.Profile) {
+            if (!developerOpen) {
                 MiniPlayer(
                     backdrop,
-                    Modifier
+                    onOpen = { showPlayer = true },
+                    modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .navigationBarsPadding()
                         .padding(start = 20.dp, end = 20.dp, bottom = 90.dp)
@@ -106,6 +109,10 @@ fun NetaApp() {
                         Text(tab.label, color = tint, style = MaterialTheme.typography.labelSmall)
                     }
                 }
+            }
+
+            if (showPlayer && NetaPlayer.current != null) {
+                NowPlayingScreen(onClose = { showPlayer = false })
             }
         }
     }
