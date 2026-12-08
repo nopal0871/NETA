@@ -1,24 +1,43 @@
 package com.neta.player.ui
 
+import android.view.TextureView
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
+import androidx.media3.exoplayer.ExoPlayer
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.lens
+import com.kyant.backdrop.effects.vibrancy
 import com.neta.player.R
-import com.neta.player.ui.components.NetaGlassSurface
+
+private const val HERO_URL =
+    "https://videotourl.com/videos/1796708401258-6ace9205-05b8-44e0-a542-fa266784893a.mp4"
 
 private val socialLinks = listOf(
     "Instagram" to "https://www.instagram.com/nopda1_",
@@ -28,42 +47,139 @@ private val socialLinks = listOf(
 @Composable
 fun DeveloperScreen(onBack: () -> Unit) {
     val uri = LocalUriHandler.current
-    Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 140.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+    val backdrop = rememberLayerBackdrop()
+
+    Box(Modifier.fillMaxSize()) {
+        HeroVideo(Modifier.fillMaxSize().layerBackdrop(backdrop))
+
+        Glass(backdrop, Modifier.align(Alignment.TopStart).padding(16.dp), onBack) {
+            Text("‹  Back", Modifier.padding(horizontal = 18.dp, vertical = 12.dp))
+        }
+
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(start = 20.dp, end = 20.dp, bottom = 104.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Glass(backdrop, Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.padding(18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    Image(
+                        painter = painterResource(R.drawable.dev_avatar),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(64.dp).clip(CircleShape)
+                    )
+                    Column {
+                        Text("COLA", style = MaterialTheme.typography.headlineSmall)
+                        Text("Developer of NETA")
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                socialLinks.forEach { (label, url) ->
+                    Glass(backdrop, Modifier.weight(1f), { uri.openUri(url) }) {
+                        Text(label, Modifier.align(Alignment.Center).padding(16.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Glass(
+    backdrop: Backdrop,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(24.dp)
+    val click = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
+
+    Box(
+        modifier
+            .drawBackdrop(
+                backdrop = backdrop,
+                shape = { shape },
+                effects = {
+                    vibrancy()
+                    blur(4.dp.toPx())
+                    lens(16.dp.toPx(), 32.dp.toPx())
+                },
+                onDrawSurface = { drawRect(colors.surface.copy(alpha = 0.4f)) }
+            )
+            .clip(shape)
+            .then(click)
     ) {
-        TextButton(onClick = onBack) { Text("‹  Back") }
-        NetaGlassSurface(Modifier.fillMaxWidth()) {
+        CompositionLocalProvider(LocalContentColor provides colors.onSurface) {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun HeroVideo(modifier: Modifier) {
+    val context = LocalContext.current
+    val owner = LocalLifecycleOwner.current
+    var ratio by remember { mutableFloatStateOf(1f) }
+    var ready by remember { mutableStateOf(false) }
+    val player = remember {
+        ExoPlayer.Builder(context).build().apply {
+            setMediaItem(MediaItem.fromUri(HERO_URL))
+            volume = 0f
+            repeatMode = Player.REPEAT_MODE_ONE
+            prepare()
+        }
+    }
+
+    DisposableEffect(player, owner) {
+        val listener = object : Player.Listener {
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                if (videoSize.width > 0 && videoSize.height > 0) {
+                    ratio = videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height
+                }
+            }
+
+            override fun onRenderedFirstFrame() {
+                ready = true
+            }
+        }
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_START) player.play()
+            if (event == Lifecycle.Event.ON_STOP) player.pause()
+        }
+        player.addListener(listener)
+        owner.lifecycle.addObserver(observer)
+        onDispose {
+            owner.lifecycle.removeObserver(observer)
+            player.removeListener(listener)
+            player.release()
+        }
+    }
+
+    BoxWithConstraints(modifier.clipToBounds(), contentAlignment = Alignment.Center) {
+        val wide = ratio > maxWidth / maxHeight
+        AndroidView(
+            factory = { TextureView(it).also { view -> player.setVideoTextureView(view) } },
+            modifier = Modifier.requiredSize(
+                width = if (wide) maxHeight * ratio else maxWidth,
+                height = if (wide) maxHeight else maxWidth / ratio
+            )
+        )
+        if (!ready) {
             Image(
                 painter = painterResource(R.drawable.dev_hero),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxWidth().height(360.dp)
+                modifier = Modifier.matchParentSize()
             )
-        }
-        NetaGlassSurface(Modifier.fillMaxWidth(), raised = true) {
-            Row(
-                modifier = Modifier.padding(18.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                Image(
-                    painter = painterResource(R.drawable.dev_avatar),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(64.dp).clip(CircleShape)
-                )
-                Column {
-                    Text("COLA", style = MaterialTheme.typography.headlineSmall)
-                    Text("Developer of NETA", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        }
-        Spacer(Modifier.height(0.dp))
-        socialLinks.forEach { (label, url) ->
-            NetaGlassSurface(Modifier.fillMaxWidth()) {
-                Text(label, Modifier.fillMaxWidth().clickable { uri.openUri(url) }.padding(18.dp))
-            }
         }
     }
 }
