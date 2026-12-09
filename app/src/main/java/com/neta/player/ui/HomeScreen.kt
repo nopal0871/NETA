@@ -76,6 +76,7 @@ fun HomeScreen() {
                 modifier = Modifier.padding(horizontal = 20.dp)
             )
         }
+        item { HomeHero() }
         if (recent.isEmpty() && favorites.isEmpty()) {
             item {
                 Text(
