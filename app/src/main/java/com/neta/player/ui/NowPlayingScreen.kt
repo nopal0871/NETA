@@ -109,6 +109,11 @@ fun NowPlayingScreen(onClose: () -> Unit) {
     var showMenu by remember { mutableStateOf(false) }
     var showQueue by remember { mutableStateOf(false) }
     var showAdd by remember { mutableStateOf(false) }
+    var showLyrics by remember { mutableStateOf(false) }
+    var lyrics by remember(track.videoId) { mutableStateOf<com.neta.player.data.Lyrics?>(null) }
+    var lyricsLoading by remember(track.videoId) { mutableStateOf(true) }
+    var chrome by remember { mutableStateOf(true) }
+    var touch by remember { mutableStateOf(0) }
     var swipeUp by remember { mutableFloatStateOf(0f) }
 
     LaunchedEffect(track.videoId) {
@@ -124,6 +129,20 @@ fun NowPlayingScreen(onClose: () -> Unit) {
         showSource = true
         delay(5000)
         showSource = false
+    }
+
+    BackHandler(enabled = showLyrics) { showLyrics = false }
+    LaunchedEffect(track.videoId) {
+        lyricsLoading = true
+        lyrics = com.neta.player.data.LyricsRepo.load(track)
+        lyricsLoading = false
+    }
+    LaunchedEffect(showLyrics, touch) {
+        chrome = true
+        if (showLyrics) {
+            delay(4000)
+            chrome = false
+        }
     }
 
     val ready = duration > 0 && !NetaPlayer.loading
@@ -148,76 +167,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
         }
     }
 
-    Surface(Modifier.fillMaxSize(), color = Color(0xFF141416), contentColor = Color.White) {
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-            val screenWidth = maxWidth
-            val cardSize = screenWidth * 0.62f
-
-            Box(Modifier.fillMaxSize().layerBackdrop(backdrop)) {
-                image?.let {
-                    Image(it, null, Modifier.fillMaxSize().blur(90.dp), contentScale = ContentScale.Crop)
-                }
-                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)))
-            }
-
-            Column(
-                modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Column(
-                    Modifier.clickable(onClick = onClose).padding(horizontal = 24.dp, vertical = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Box(Modifier.size(width = 36.dp, height = 4.dp).clip(CircleShape).background(Color.White))
-                    Spacer(Modifier.height(8.dp))
-                    Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                }
-
-                Box(
-                    Modifier.weight(1f).fillMaxWidth().pointerInput(Unit) {
-                        detectVerticalDragGestures(
-                            onDragStart = { swipeUp = 0f },
-                            onDragEnd = { if (swipeUp > 80.dp.toPx()) showQueue = true }
-                        ) { _, amount -> swipeUp -= amount }
-                    },
-                    contentAlignment = Alignment.Center
-                ) {
-                HorizontalPager(
-                    state = pager,
-                    contentPadding = PaddingValues(horizontal = (screenWidth - cardSize) / 2),
-                    pageSpacing = (-cardSize * 0.18f),
-                    modifier = Modifier.fillMaxWidth().height(cardSize + 24.dp)
-                ) { page ->
-                    val item = items.getOrNull(page)
-                    if (item != null) {
-                        val offset = (pager.currentPage - page) + pager.currentPageOffsetFraction
-                        val away = offset.absoluteValue.coerceAtMost(1.5f)
-                        val art = artworkOf(item)
-                        Box(
-                            Modifier
-                                .size(cardSize)
-                                .graphicsLayer {
-                                    cameraDistance = 14f * density
-                                    rotationY = (offset * 35f).coerceIn(-50f, 50f)
-                                    val scale = 1f - 0.16f * away
-                                    scaleX = scale
-                                    scaleY = scale
-                                    alpha = 1f - 0.3f * away.coerceAtMost(1f)
-                                }
-                                .clip(RoundedCornerShape(26.dp))
-                                .background(Color.White.copy(alpha = 0.1f))
-                                .clickable(enabled = page != pager.currentPage) {
-                                    scope.launch { pager.animateScrollToPage(page) }
-                                }
-                        ) {
-                            art?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
-                        }
-                    }
-                }
-                }
-
-                Spacer(Modifier.height(16.dp))
-
+    val titleRow: @Composable () -> Unit = {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 24.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -262,7 +212,96 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                         }
                     }
                 }
+    }
 
+    Surface(Modifier.fillMaxSize(), color = Color(0xFF141416), contentColor = Color.White) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val screenWidth = maxWidth
+            val cardSize = screenWidth * 0.62f
+
+            Box(Modifier.fillMaxSize().layerBackdrop(backdrop)) {
+                image?.let {
+                    Image(it, null, Modifier.fillMaxSize().blur(90.dp), contentScale = ContentScale.Crop)
+                }
+                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)))
+            }
+
+            Column(
+                modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
+                    .pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                                if (event.type == androidx.compose.ui.input.pointer.PointerEventType.Press) touch++
+                            }
+                        }
+                    },
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Column(
+                    Modifier.clickable(onClick = onClose).padding(horizontal = 24.dp, vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(Modifier.size(width = 36.dp, height = 4.dp).clip(CircleShape).background(Color.White))
+                    if (!showLyrics) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+
+                if (showLyrics) androidx.compose.animation.AnimatedVisibility(visible = chrome) { titleRow() }
+                Box(
+                    Modifier.weight(1f).fillMaxWidth().pointerInput(Unit) {
+                        detectVerticalDragGestures(
+                            onDragStart = { swipeUp = 0f },
+                            onDragEnd = { if (swipeUp > 80.dp.toPx()) showQueue = true }
+                        ) { _, amount -> swipeUp -= amount }
+                    },
+                    contentAlignment = Alignment.Center
+                ) {
+                if (showLyrics) {
+                    LyricsView(lyrics, lyricsLoading, Modifier.fillMaxSize())
+                } else HorizontalPager(
+                    state = pager,
+                    contentPadding = PaddingValues(horizontal = (screenWidth - cardSize) / 2),
+                    pageSpacing = (-cardSize * 0.18f),
+                    modifier = Modifier.fillMaxWidth().height(cardSize + 24.dp)
+                ) { page ->
+                    val item = items.getOrNull(page)
+                    if (item != null) {
+                        val offset = (pager.currentPage - page) + pager.currentPageOffsetFraction
+                        val away = offset.absoluteValue.coerceAtMost(1.5f)
+                        val art = artworkOf(item)
+                        Box(
+                            Modifier
+                                .size(cardSize)
+                                .graphicsLayer {
+                                    cameraDistance = 14f * density
+                                    rotationY = (offset * 35f).coerceIn(-50f, 50f)
+                                    val scale = 1f - 0.16f * away
+                                    scaleX = scale
+                                    scaleY = scale
+                                    alpha = 1f - 0.3f * away.coerceAtMost(1f)
+                                }
+                                .clip(RoundedCornerShape(26.dp))
+                                .background(Color.White.copy(alpha = 0.1f))
+                                .clickable(enabled = page != pager.currentPage) {
+                                    scope.launch { pager.animateScrollToPage(page) }
+                                }
+                        ) {
+                            art?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                        }
+                    }
+                }
+                }
+
+                Spacer(Modifier.height(16.dp))
+
+                if (!showLyrics) titleRow()
+
+                androidx.compose.animation.AnimatedVisibility(visible = !showLyrics || chrome) {
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                if (!showLyrics) LyricPreview(lyrics) { showLyrics = true }
                 Spacer(Modifier.height(18.dp))
                 Column(Modifier.padding(horizontal = 24.dp)) {
                     ThinBar(
@@ -321,11 +360,21 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                 }
 
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                PlainButton(R.drawable.ic_queue, "Queue", 26) { showQueue = true }
+                Box(
+                    Modifier.clip(RoundedCornerShape(14.dp))
+                        .background(if (showLyrics) Color.White.copy(alpha = 0.22f) else Color.Transparent)
+                ) {
+                    PlainButton(R.drawable.ic_lyrics, if (showLyrics) "Hide lyrics" else "Lyrics", 26) {
+                        showLyrics = !showLyrics
+                    }
+                }
                 PlainButton(R.drawable.ic_output, "Audio output", 26) {
                     val opened = Build.VERSION.SDK_INT >= 34 &&
                         MediaRouter2.getInstance(context).showSystemOutputSwitcher()
                     if (!opened) Toast.makeText(context, "Tidak didukung di HP ini", Toast.LENGTH_SHORT).show()
+                }
+                PlainButton(R.drawable.ic_queue, "Queue", 26) { showQueue = true }
+                }
                 }
                 }
                 if (showQueue) QueueSheet { showQueue = false }
