@@ -61,6 +61,7 @@ fun NetaApp() {
                 if (selected == NetaTab.Profile) ProfileScreen()
                 else if (selected == NetaTab.Search) SearchScreen()
                 else if (selected == NetaTab.Library) LibraryScreen()
+                else if (selected == NetaTab.Home) HomeScreen()
                 else Text(selected.label, style = MaterialTheme.typography.headlineMedium)
             }
 

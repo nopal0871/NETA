@@ -188,6 +188,15 @@ object NetaPlayer {
             .build()
     }
 
+    // Putar daftar (playlist/favorit) berurutan; sesudahnya disambung radio.
+    fun playAll(context: Context, tracks: List<Track>, start: Int = 0) {
+        val first = tracks.getOrNull(start) ?: return
+        appContext = context.applicationContext
+        radioJob?.cancel()
+        queue = tracks
+        play(context, first)
+    }
+
     fun next() = step(1)
 
     fun previous() {

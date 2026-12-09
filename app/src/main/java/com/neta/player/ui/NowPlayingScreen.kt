@@ -108,6 +108,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
     var showSource by remember { mutableStateOf(true) }
     var showMenu by remember { mutableStateOf(false) }
     var showQueue by remember { mutableStateOf(false) }
+    var showAdd by remember { mutableStateOf(false) }
     var swipeUp by remember { mutableFloatStateOf(0f) }
 
     LaunchedEffect(track.videoId) {
@@ -243,6 +244,13 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                         RoundButton(R.drawable.ic_more, "More") { showMenu = true }
                         DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
                             DropdownMenuItem(
+                                text = { Text("Add to playlist") },
+                                onClick = {
+                                    showMenu = false
+                                    showAdd = true
+                                }
+                            )
+                            DropdownMenuItem(
                                 text = { Text("Share link") },
                                 onClick = {
                                     showMenu = false
@@ -321,6 +329,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                 }
                 }
                 if (showQueue) QueueSheet { showQueue = false }
+                if (showAdd) AddToPlaylistDialog(track) { showAdd = false }
             }
         }
     }

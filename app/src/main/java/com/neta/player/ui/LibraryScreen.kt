@@ -1,22 +1,38 @@
 package com.neta.player.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.neta.player.data.LibraryStore
+import com.neta.player.data.Playlist
+import com.neta.player.playback.NetaPlayer
 
 @Composable
 fun LibraryScreen() {
-    var recent by rememberSaveable { mutableStateOf(false) }
-    val tracks = if (recent) LibraryStore.history else LibraryStore.favorites
+    var tab by rememberSaveable { mutableStateOf(0) }
+    var openId by rememberSaveable { mutableStateOf<String?>(null) }
+    var creating by remember { mutableStateOf(false) }
+    val open = LibraryStore.playlists.firstOrNull { it.id == openId }
 
+    BackHandler(enabled = open != null) { openId = null }
+
+    if (open != null) {
+        PlaylistDetail(open) { openId = null }
+        return
+    }
+
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
         Text(
             "Library",
@@ -25,18 +41,102 @@ fun LibraryScreen() {
             modifier = Modifier.padding(vertical = 12.dp)
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = !recent, onClick = { recent = false }, label = { Text("Favorites") })
-            FilterChip(selected = recent, onClick = { recent = true }, label = { Text("Recent") })
+            listOf("Favorites", "Recent", "Playlists").forEachIndexed { index, label ->
+                FilterChip(selected = tab == index, onClick = { tab = index }, label = { Text(label) })
+            }
         }
-        if (tracks.isEmpty()) {
+        when (tab) {
+            2 -> {
+                TextButton(onClick = { creating = true }) { Text("+ New playlist") }
+                if (LibraryStore.playlists.isEmpty()) {
+                    Text("No playlists yet", color = muted, modifier = Modifier.padding(vertical = 12.dp))
+                }
+                LazyColumn(contentPadding = PaddingValues(bottom = 210.dp)) {
+                    items(LibraryStore.playlists, key = { it.id }) { playlist ->
+                        Column(
+                            Modifier.fillMaxWidth().clickable { openId = playlist.id }.padding(vertical = 12.dp)
+                        ) {
+                            Text(playlist.name, style = MaterialTheme.typography.titleMedium)
+                            Text("${playlist.tracks.size} songs", style = MaterialTheme.typography.bodySmall, color = muted)
+                        }
+                    }
+                }
+            }
+            else -> {
+                val tracks = if (tab == 1) LibraryStore.history else LibraryStore.favorites
+                if (tracks.isEmpty()) {
+                    Text(
+                        if (tab == 1) "Songs you play will appear here" else "Tap the star in Now Playing to save a song",
+                        color = muted,
+                        modifier = Modifier.padding(vertical = 24.dp)
+                    )
+                } else {
+                    LazyColumn(contentPadding = PaddingValues(bottom = 210.dp)) {
+                        items(tracks, key = { it.videoId }) { TrackRow(it) }
+                    }
+                }
+            }
+        }
+    }
+
+    if (creating) {
+        NewPlaylistDialog(
+            onCreate = { name ->
+                LibraryStore.createPlaylist(name)
+                creating = false
+            },
+            onDismiss = { creating = false }
+        )
+    }
+}
+
+@Composable
+private fun PlaylistDetail(playlist: Playlist, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            TextButton(onClick = onBack) { Text("‹  Back") }
+            TextButton(onClick = {
+                LibraryStore.deletePlaylist(playlist.id)
+                onBack()
+            }) { Text("Delete playlist") }
+        }
+        Text(
+            playlist.name,
+            style = MaterialTheme.typography.headlineMedium,
+            color = MaterialTheme.colorScheme.onBackground
+        )
+        Text("${playlist.tracks.size} songs", color = muted, modifier = Modifier.padding(bottom = 8.dp))
+        Button(
+            onClick = { NetaPlayer.playAll(context, playlist.tracks) },
+            enabled = playlist.tracks.isNotEmpty()
+        ) { Text("Play all") }
+        if (playlist.tracks.isEmpty()) {
             Text(
-                if (recent) "Songs you play will appear here" else "Tap the star in Now Playing to save a song",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(vertical = 24.dp)
+                "Use ··· in Now Playing → Add to playlist",
+                color = muted, modifier = Modifier.padding(vertical = 16.dp)
             )
-        } else {
-            LazyColumn(contentPadding = PaddingValues(bottom = 210.dp)) {
-                items(tracks, key = { it.videoId }) { TrackRow(it) }
+        }
+        LazyColumn(contentPadding = PaddingValues(top = 8.dp, bottom = 210.dp)) {
+            itemsIndexed(playlist.tracks, key = { _, t -> t.videoId }) { index, track ->
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clickable { NetaPlayer.playAll(context, playlist.tracks, index) }
+                        .padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            track.artist, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodySmall, color = muted
+                        )
+                    }
+                    TextButton(onClick = { LibraryStore.removeFromPlaylist(playlist.id, track.videoId) }) {
+                        Text("✕")
+                    }
+                }
             }
         }
     }

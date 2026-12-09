@@ -8,10 +8,14 @@ import androidx.compose.runtime.setValue
 import org.json.JSONArray
 import org.json.JSONObject
 
+data class Playlist(val id: String, val name: String, val tracks: List<Track>)
+
 object LibraryStore {
     var favorites by mutableStateOf(emptyList<Track>())
         private set
     var history by mutableStateOf(emptyList<Track>())
+        private set
+    var playlists by mutableStateOf(emptyList<Playlist>())
         private set
 
     private var prefs: SharedPreferences? = null
@@ -22,6 +26,7 @@ object LibraryStore {
         prefs = store
         favorites = read(store, "favorites")
         history = read(store, "history")
+        playlists = readPlaylists(store)
     }
 
     fun isFavorite(videoId: String) = favorites.any { it.videoId == videoId }
@@ -41,33 +46,82 @@ object LibraryStore {
         write("history", history)
     }
 
-    private fun write(key: String, tracks: List<Track>) {
-        val array = JSONArray()
-        tracks.forEach {
-            array.put(
-                JSONObject()
-                    .put("videoId", it.videoId)
-                    .put("title", it.title)
-                    .put("artist", it.artist)
-                    .put("duration", it.duration)
-                    .put("thumbnailUrl", it.thumbnailUrl)
-                    .put("isVideo", it.isVideo)
-            )
+    fun createPlaylist(name: String, first: Track? = null): String {
+        val id = System.currentTimeMillis().toString()
+        playlists = playlists + Playlist(id, name.trim().ifEmpty { "Playlist" }, listOfNotNull(first))
+        writePlaylists()
+        return id
+    }
+
+    fun addToPlaylist(id: String, track: Track): Boolean {
+        var added = false
+        playlists = playlists.map {
+            if (it.id == id && it.tracks.none { t -> t.videoId == track.videoId }) {
+                added = true
+                it.copy(tracks = it.tracks + track)
+            } else it
         }
-        prefs?.edit()?.putString(key, array.toString())?.apply()
+        writePlaylists()
+        return added
+    }
+
+    fun removeFromPlaylist(id: String, videoId: String) {
+        playlists = playlists.map {
+            if (it.id == id) it.copy(tracks = it.tracks.filter { t -> t.videoId != videoId }) else it
+        }
+        writePlaylists()
+    }
+
+    fun deletePlaylist(id: String) {
+        playlists = playlists.filter { it.id != id }
+        writePlaylists()
+    }
+
+    private fun toJson(track: Track) = JSONObject()
+        .put("videoId", track.videoId)
+        .put("title", track.title)
+        .put("artist", track.artist)
+        .put("duration", track.duration)
+        .put("thumbnailUrl", track.thumbnailUrl)
+        .put("isVideo", track.isVideo)
+
+    private fun fromJson(item: JSONObject) = Track(
+        videoId = item.getString("videoId"),
+        title = item.getString("title"),
+        artist = item.optString("artist"),
+        duration = item.optString("duration"),
+        thumbnailUrl = item.optString("thumbnailUrl").ifBlank { null },
+        isVideo = item.optBoolean("isVideo")
+    )
+
+    private fun array(tracks: List<Track>) = JSONArray().also { a -> tracks.forEach { a.put(toJson(it)) } }
+
+    private fun write(key: String, tracks: List<Track>) {
+        prefs?.edit()?.putString(key, array(tracks).toString())?.apply()
+    }
+
+    private fun writePlaylists() {
+        val all = JSONArray()
+        playlists.forEach {
+            all.put(JSONObject().put("id", it.id).put("name", it.name).put("tracks", array(it.tracks)))
+        }
+        prefs?.edit()?.putString("playlists", all.toString())?.apply()
     }
 
     private fun read(store: SharedPreferences, key: String): List<Track> = runCatching {
         val array = JSONArray(store.getString(key, "[]"))
-        (0 until array.length()).map { index ->
-            val item = array.getJSONObject(index)
-            Track(
-                videoId = item.getString("videoId"),
-                title = item.getString("title"),
-                artist = item.optString("artist"),
-                duration = item.optString("duration"),
-                thumbnailUrl = item.optString("thumbnailUrl").ifBlank { null },
-                isVideo = item.optBoolean("isVideo")
+        (0 until array.length()).map { fromJson(array.getJSONObject(it)) }
+    }.getOrDefault(emptyList())
+
+    private fun readPlaylists(store: SharedPreferences): List<Playlist> = runCatching {
+        val all = JSONArray(store.getString("playlists", "[]"))
+        (0 until all.length()).map { i ->
+            val item = all.getJSONObject(i)
+            val tracks = item.getJSONArray("tracks")
+            Playlist(
+                id = item.getString("id"),
+                name = item.getString("name"),
+                tracks = (0 until tracks.length()).map { fromJson(tracks.getJSONObject(it)) }
             )
         }
     }.getOrDefault(emptyList())
