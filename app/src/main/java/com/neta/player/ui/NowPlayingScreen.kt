@@ -100,6 +100,10 @@ fun NowPlayingScreen(onClose: () -> Unit) {
     val image = artworkOf(track)
 
     BackHandler(onBack = onClose)
+    val slowIn = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(600)) +
+        androidx.compose.animation.expandVertically(androidx.compose.animation.core.tween(600))
+    val slowOut = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(600)) +
+        androidx.compose.animation.shrinkVertically(androidx.compose.animation.core.tween(600))
 
     var position by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }
@@ -243,13 +247,19 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Box(Modifier.size(width = 36.dp, height = 4.dp).clip(CircleShape).background(Color.White))
-                    if (!showLyrics) {
-                        Spacer(Modifier.height(8.dp))
-                        Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = !showLyrics, enter = slowIn, exit = slowOut
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Spacer(Modifier.height(8.dp))
+                            Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                        }
                     }
                 }
 
-                if (showLyrics) titleRow()
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = showLyrics, enter = slowIn, exit = slowOut
+                ) { titleRow() }
                 Box(
                     Modifier.weight(1f).fillMaxWidth().pointerInput(Unit) {
                         detectVerticalDragGestures(
@@ -259,7 +269,12 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                     },
                     contentAlignment = Alignment.Center
                 ) {
-                if (showLyrics) {
+                androidx.compose.animation.Crossfade(
+                    targetState = showLyrics,
+                    animationSpec = androidx.compose.animation.core.tween(600),
+                    label = "lyricsSwap"
+                ) { lyricsOn ->
+                if (lyricsOn) {
                     LyricsView(lyrics, lyricsLoading, Modifier.fillMaxSize())
                 } else HorizontalPager(
                     state = pager,
@@ -294,12 +309,17 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                     }
                 }
                 }
+                }
 
                 Spacer(Modifier.height(16.dp))
 
-                if (!showLyrics) titleRow()
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = !showLyrics, enter = slowIn, exit = slowOut
+                ) { titleRow() }
 
-                if (!showLyrics) LyricPreview(lyrics) { showLyrics = true }
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = !showLyrics, enter = slowIn, exit = slowOut
+                ) { LyricPreview(lyrics) { showLyrics = true } }
                 Spacer(Modifier.height(18.dp))
                 Column(Modifier.padding(horizontal = 24.dp)) {
                     ThinBar(
