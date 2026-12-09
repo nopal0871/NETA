@@ -1,6 +1,9 @@
 package com.neta.player.ui
 
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -65,8 +68,16 @@ private fun LyricsList(lyrics: Lyrics) {
     }
 
     LaunchedEffect(active) {
-        if (active >= 0 && !state.isScrollInProgress) {
-            state.animateScrollToItem(active, -(state.layoutInfo.viewportSize.height / 4))
+        if (active < 0 || state.isScrollInProgress) return@LaunchedEffect
+        val height = state.layoutInfo.viewportSize.height
+        val item = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == active }
+        if (item != null) {
+            state.animateScrollBy(
+                (item.offset - height / 4).toFloat(),
+                tween(durationMillis = 800, easing = FastOutSlowInEasing)
+            )
+        } else {
+            state.animateScrollToItem(active, -(height / 4))
         }
     }
 
@@ -81,7 +92,7 @@ private fun LyricsList(lyrics: Lyrics) {
                     Spacer(Modifier.height(18.dp))
                 } else {
                     val lit = !lyrics.synced || index == active
-                    val alpha by animateFloatAsState(if (lit) 1f else 0.4f, label = "lyric")
+                    val alpha by animateFloatAsState(if (lit) 1f else 0.4f, tween(600), label = "lyric")
                     Text(
                         line.text,
                         color = Color.White.copy(alpha = alpha),

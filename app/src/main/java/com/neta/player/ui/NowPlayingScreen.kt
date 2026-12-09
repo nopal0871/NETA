@@ -249,7 +249,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                     }
                 }
 
-                if (showLyrics) androidx.compose.animation.AnimatedVisibility(visible = chrome) { titleRow() }
+                if (showLyrics) titleRow()
                 Box(
                     Modifier.weight(1f).fillMaxWidth().pointerInput(Unit) {
                         detectVerticalDragGestures(
@@ -299,8 +299,6 @@ fun NowPlayingScreen(onClose: () -> Unit) {
 
                 if (!showLyrics) titleRow()
 
-                androidx.compose.animation.AnimatedVisibility(visible = !showLyrics || chrome) {
-                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 if (!showLyrics) LyricPreview(lyrics) { showLyrics = true }
                 Spacer(Modifier.height(18.dp))
                 Column(Modifier.padding(horizontal = 24.dp)) {
@@ -324,6 +322,14 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                     }
                 }
 
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = !showLyrics || chrome,
+                    enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(600)) +
+                        androidx.compose.animation.expandVertically(androidx.compose.animation.core.tween(600)),
+                    exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(600)) +
+                        androidx.compose.animation.shrinkVertically(androidx.compose.animation.core.tween(600))
+                ) {
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Spacer(Modifier.height(18.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
