@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -51,6 +52,8 @@ fun HomeScreen() {
         else -> "Good night"
     }
 
+    LaunchedEffect(Unit) { Discover.load() }
+
     LaunchedEffect(seed) {
         if (seed == null || HomeState.seed == seed) return@LaunchedEffect
         val more = withContext(Dispatchers.IO) { runCatching { radioFor(seed) }.getOrDefault(emptyList()) }
@@ -92,6 +95,9 @@ fun HomeScreen() {
         }
         if (favorites.isNotEmpty()) {
             item { Shelf("Favorites", favorites) { NetaPlayer.playAll(context, favorites, it) } }
+        }
+        items(Discover.shelves, key = { it.first }) { (title, tracks) ->
+            Shelf(title, tracks) { NetaPlayer.playAll(context, tracks, it) }
         }
     }
 }
