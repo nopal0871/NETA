@@ -57,7 +57,10 @@ object NetaPlayer {
 
     private var player: ExoPlayer? = null
     private var job: Job? = null
-    private var queue = emptyList<Track>()
+    private var queue by mutableStateOf(emptyList<Track>())
+
+    val upcoming: List<Track>
+        get() = queue.drop(currentIndex() + 1)
     private var radioJob: Job? = null
     private var prefetchJob: Job? = null
     private var prefetchingId: String? = null

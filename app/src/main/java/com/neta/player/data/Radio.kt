@@ -76,6 +76,7 @@ private fun panelTrack(item: JSONObject): Track? {
         title = title,
         artist = runsOf(item.optJSONObject("longBylineText"))
             .takeWhile { !it.contains("•") }.joinToString("").trim(),
+        isVideo = runsOf(item.optJSONObject("longBylineText")).any { it.contains("views") },
         duration = runsOf(item.optJSONObject("lengthText")).joinToString(""),
         thumbnailUrl = thumbnails?.optJSONObject(thumbnails.length() - 1)?.optString("url")
     )

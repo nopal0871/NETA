@@ -30,7 +30,7 @@ fun LibraryScreen() {
         }
         if (tracks.isEmpty()) {
             Text(
-                if (recent) "Songs you play will appear here" else "Tap the heart in Now Playing to save a song",
+                if (recent) "Songs you play will appear here" else "Tap the star in Now Playing to save a song",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(vertical = 24.dp)
             )

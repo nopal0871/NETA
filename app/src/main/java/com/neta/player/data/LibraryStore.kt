@@ -51,6 +51,7 @@ object LibraryStore {
                     .put("artist", it.artist)
                     .put("duration", it.duration)
                     .put("thumbnailUrl", it.thumbnailUrl)
+                    .put("isVideo", it.isVideo)
             )
         }
         prefs?.edit()?.putString(key, array.toString())?.apply()
@@ -65,7 +66,8 @@ object LibraryStore {
                 title = item.getString("title"),
                 artist = item.optString("artist"),
                 duration = item.optString("duration"),
-                thumbnailUrl = item.optString("thumbnailUrl").ifBlank { null }
+                thumbnailUrl = item.optString("thumbnailUrl").ifBlank { null },
+                isVideo = item.optBoolean("isVideo")
             )
         }
     }.getOrDefault(emptyList())

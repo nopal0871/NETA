@@ -11,7 +11,8 @@ data class Track(
     val title: String,
     val artist: String,
     val duration: String,
-    val thumbnailUrl: String?
+    val thumbnailUrl: String?,
+    val isVideo: Boolean = false
 )
 
 private const val VERSION = "1.20250101.01.00"
@@ -47,7 +48,7 @@ fun searchSongs(query: String, videos: Boolean = false): List<Track> {
 
         val rows = mutableListOf<JSONObject>()
         collect(JSONObject(text), rows)
-        return rows.mapNotNull(::toTrack).distinctBy { it.videoId }
+        return rows.mapNotNull(::toTrack).distinctBy { it.videoId }.map { it.copy(isVideo = videos) }
     } finally {
         connection.disconnect()
     }

@@ -1,182 +1,374 @@
 package com.neta.player.ui
 
+import android.content.Context
+import android.content.Intent
 import android.graphics.BitmapFactory
+import android.media.AudioManager
+import android.media.MediaRouter2
+import android.os.Build
+import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.effects.blur
-import com.kyant.backdrop.effects.lens
-import com.kyant.backdrop.effects.vibrancy
 import com.neta.player.R
 import com.neta.player.data.LibraryStore
+import com.neta.player.data.Track
 import com.neta.player.playback.NetaPlayer
 import java.net.URL
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 private fun time(ms: Long) = "%d:%02d".format(ms / 60000, ms / 1000 % 60)
 
+private val faded = Color.White.copy(alpha = 0.65f)
+
 @Composable
-fun NowPlayingScreen(onClose: () -> Unit) {
-    val track = NetaPlayer.current ?: return
-    val context = LocalContext.current
-    val colors = MaterialTheme.colorScheme
-    val backdrop = rememberLayerBackdrop()
-    val shape = RoundedCornerShape(32.dp)
-
-    BackHandler(onBack = onClose)
-
-    val url = track.thumbnailUrl?.replace(Regex("w\\d+-h\\d+"), "w544-h544")
-    val image by produceState<ImageBitmap?>(null, url) {
+private fun artworkOf(track: Track): ImageBitmap? {
+    val image by produceState<ImageBitmap?>(null, track.videoId) {
         value = null
-        if (url != null) {
-            value = withContext(Dispatchers.IO) {
+        val video = "https://i.ytimg.com/vi/${track.videoId}"
+        val candidates = buildList {
+            if (track.isVideo) {
+                add("$video/maxresdefault.jpg")
+                add("$video/hq720.jpg")
+            }
+            track.thumbnailUrl?.let { add(it.replace(Regex("w\\d+-h\\d+"), "w1080-h1080")) }
+            add("$video/hqdefault.jpg")
+        }
+        value = withContext(Dispatchers.IO) {
+            candidates.firstNotNullOfOrNull { url ->
                 runCatching {
                     URL(url).openStream().use { BitmapFactory.decodeStream(it) }?.asImageBitmap()
                 }.getOrNull()
             }
         }
     }
+    return image
+}
+
+@Composable
+fun NowPlayingScreen(onClose: () -> Unit) {
+    val track = NetaPlayer.current ?: return
+    val context = LocalContext.current
+    val audio = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
+    val maxVolume = remember { audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
+    val device = remember {
+        Settings.Global.getString(context.contentResolver, "device_name") ?: Build.MODEL
+    }
+    val image = artworkOf(track)
+
+    BackHandler(onBack = onClose)
 
     var position by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }
+    var volume by remember { mutableFloatStateOf(0f) }
     var drag by remember { mutableStateOf<Float?>(null) }
+    var showSource by remember { mutableStateOf(true) }
+    var showMenu by remember { mutableStateOf(false) }
+    var showQueue by remember { mutableStateOf(false) }
+
     LaunchedEffect(track.videoId) {
         drag = null
         while (true) {
             position = NetaPlayer.position()
             duration = NetaPlayer.duration()
+            volume = audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maxVolume
             delay(500)
         }
     }
-    val ready = duration > 0 && !NetaPlayer.loading
-    val progress = if (ready) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
+    LaunchedEffect(track.videoId) {
+        showSource = true
+        delay(5000)
+        showSource = false
+    }
 
-    Surface(Modifier.fillMaxSize(), color = colors.background, contentColor = colors.onBackground) {
-        Box {
-            Box(Modifier.fillMaxSize().layerBackdrop(backdrop).background(colors.background)) {
-                image?.let {
-                    Image(it, null, Modifier.fillMaxSize().blur(60.dp), contentScale = ContentScale.Crop)
-                }
-                Box(Modifier.fillMaxSize().background(colors.background.copy(alpha = 0.55f)))
+    val ready = duration > 0 && !NetaPlayer.loading
+    val progress = drag ?: if (ready) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
+    val shown = if (ready) (drag?.let { (it * duration).toLong() } ?: position) else 0L
+    val label = when {
+        !showSource -> "Playing from NETA"
+        track.isVideo -> "Playing from Video musik"
+        else -> "Playing from Musik"
+    }
+
+    Surface(Modifier.fillMaxSize(), color = Color(0xFF141416), contentColor = Color.White) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            image?.let {
+                Image(it, null, Modifier.fillMaxSize().blur(80.dp), contentScale = ContentScale.Crop)
+            }
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)))
+
+            image?.let {
+                Image(
+                    it, null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(maxHeight * 0.62f)
+                        .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                        .drawWithContent {
+                            drawContent()
+                            drawRect(
+                                Brush.verticalGradient(0.65f to Color.Black, 1f to Color.Transparent),
+                                blendMode = BlendMode.DstIn
+                            )
+                        }
+                )
+            }
+
+            // Geser ke bawah atau ketuk garis untuk menutup.
+            var pulled by remember { mutableFloatStateOf(0f) }
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(maxHeight * 0.5f)
+                    .pointerInput(Unit) {
+                        detectVerticalDragGestures(
+                            onDragStart = { pulled = 0f },
+                            onDragEnd = { if (pulled > 120.dp.toPx()) onClose() }
+                        ) { _, amount -> pulled += amount }
+                    }
+            )
+            Column(
+                Modifier.align(Alignment.TopCenter).statusBarsPadding()
+                    .clickable(onClick = onClose).padding(horizontal = 24.dp, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(Modifier.size(width = 36.dp, height = 4.dp).clip(CircleShape).background(Color.White))
+                Spacer(Modifier.height(8.dp))
+                Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
             }
 
             Column(
-                modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
-                    .padding(horizontal = 24.dp, vertical = 8.dp),
+                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    .navigationBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    IconButton(onClick = onClose) {
-                        Icon(painterResource(R.drawable.ic_down), "Close")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text(
+                            track.title, Modifier.basicMarquee(),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold, maxLines = 1
+                        )
+                        Text(
+                            NetaPlayer.error ?: track.artist,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = if (NetaPlayer.error != null) Color(0xFFFFB4AB) else faded,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis
+                        )
                     }
                     val favorite = LibraryStore.isFavorite(track.videoId)
-                    IconButton(onClick = { LibraryStore.toggleFavorite(track) }) {
-                        Icon(
-                            painterResource(if (favorite) R.drawable.ic_heart else R.drawable.ic_heart_outline),
-                            if (favorite) "Remove from favorites" else "Add to favorites"
-                        )
+                    RoundButton(
+                        if (favorite) R.drawable.ic_star else R.drawable.ic_star_outline,
+                        "Favorite"
+                    ) { LibraryStore.toggleFavorite(track) }
+                    Spacer(Modifier.width(10.dp))
+                    Box {
+                        RoundButton(R.drawable.ic_more, "More") { showMenu = true }
+                        DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Share link") },
+                                onClick = {
+                                    showMenu = false
+                                    val send = Intent(Intent.ACTION_SEND)
+                                        .setType("text/plain")
+                                        .putExtra(Intent.EXTRA_TEXT, "https://music.youtube.com/watch?v=${track.videoId}")
+                                    context.startActivity(Intent.createChooser(send, null))
+                                }
+                            )
+                        }
                     }
                 }
-                Spacer(Modifier.weight(1f))
-                Box(
-                    Modifier.fillMaxWidth().aspectRatio(1f).clip(shape).background(colors.surfaceVariant)
-                ) {
-                    image?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
-                }
-                Spacer(Modifier.weight(1f))
 
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .drawBackdrop(
-                            backdrop = backdrop,
-                            shape = { shape },
-                            effects = {
-                                vibrancy()
-                                blur(8.dp.toPx())
-                                lens(16.dp.toPx(), 32.dp.toPx())
-                            },
-                            onDrawSurface = { drawRect(colors.surface.copy(alpha = 0.4f)) }
-                        )
-                        .padding(22.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                Spacer(Modifier.height(28.dp))
+                ThinBar(
+                    value = progress,
+                    enabled = ready,
+                    onChange = { drag = it },
+                    onDone = {
+                        drag?.let {
+                            position = (it * duration).toLong()
+                            NetaPlayer.seekTo(position)
+                        }
+                        drag = null
+                    }
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(time(shown), style = MaterialTheme.typography.labelMedium, color = faded)
+                    Text(
+                        "-" + time(if (ready) duration - shown else 0L),
+                        style = MaterialTheme.typography.labelMedium, color = faded
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 22.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        track.title, style = MaterialTheme.typography.titleLarge,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = NetaPlayer.error ?: track.artist,
-                        color = if (NetaPlayer.error != null) colors.error else colors.onSurfaceVariant,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis
-                    )
-                    Slider(
-                        value = drag ?: progress,
-                        onValueChange = { drag = it },
-                        onValueChangeFinished = {
-                            drag?.let {
-                                position = (it * duration).toLong()
-                                NetaPlayer.seekTo(position)
-                            }
-                            drag = null
+                    PlainButton(R.drawable.ic_rewind, "Previous", 48) { NetaPlayer.previous() }
+                    if (NetaPlayer.loading) {
+                        CircularProgressIndicator(Modifier.padding(12.dp).size(48.dp), color = Color.White)
+                    } else {
+                        PlainButton(
+                            if (NetaPlayer.isPlaying) R.drawable.ic_pause else R.drawable.ic_play,
+                            if (NetaPlayer.isPlaying) "Pause" else "Play",
+                            60
+                        ) { NetaPlayer.play(context, track) }
+                    }
+                    PlainButton(R.drawable.ic_forward, "Next", 48) { NetaPlayer.next() }
+                }
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(painterResource(R.drawable.ic_volume_low), null, Modifier.size(18.dp))
+                    ThinBar(
+                        value = volume,
+                        enabled = true,
+                        modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
+                        onChange = {
+                            volume = it
+                            audio.setStreamVolume(AudioManager.STREAM_MUSIC, (it * maxVolume).roundToInt(), 0)
                         },
-                        enabled = ready
+                        onDone = {}
                     )
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(
-                            time(drag?.let { (it * duration).toLong() } ?: if (ready) position else 0L),
-                            style = MaterialTheme.typography.labelMedium
-                        )
-                        Text(time(if (ready) duration else 0L), style = MaterialTheme.typography.labelMedium)
+                    Icon(painterResource(R.drawable.ic_volume_high), null, Modifier.size(20.dp))
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    PlainButton(R.drawable.ic_lyrics, "Lyrics", 26) {
+                        Toast.makeText(context, "Lirik menyusul", Toast.LENGTH_SHORT).show()
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        IconButton(onClick = { NetaPlayer.previous() }) {
-                            Icon(painterResource(R.drawable.ic_previous), "Previous", Modifier.size(34.dp))
-                        }
-                        if (NetaPlayer.loading) {
-                            CircularProgressIndicator(Modifier.padding(12.dp).size(48.dp))
-                        } else {
-                            FilledIconButton(
-                                onClick = { NetaPlayer.play(context, track) },
-                                modifier = Modifier.size(72.dp)
-                            ) {
-                                Icon(
-                                    painterResource(if (NetaPlayer.isPlaying) R.drawable.ic_pause else R.drawable.ic_play),
-                                    if (NetaPlayer.isPlaying) "Pause" else "Play",
-                                    Modifier.size(38.dp)
-                                )
-                            }
-                        }
-                        IconButton(onClick = { NetaPlayer.next() }) {
-                            Icon(painterResource(R.drawable.ic_next), "Next", Modifier.size(34.dp))
+                    PlainButton(R.drawable.ic_output, "Audio output", 26) {
+                        val opened = Build.VERSION.SDK_INT >= 34 &&
+                            MediaRouter2.getInstance(context).showSystemOutputSwitcher()
+                        if (!opened) {
+                            Toast.makeText(context, "Tidak didukung di HP ini", Toast.LENGTH_SHORT).show()
                         }
                     }
+                    PlainButton(R.drawable.ic_queue, "Queue", 26) { showQueue = true }
+                }
+                Text(device, style = MaterialTheme.typography.labelMedium, color = faded)
+            }
+        }
+    }
+
+    if (showQueue) QueueSheet { showQueue = false }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun QueueSheet(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val tracks = NetaPlayer.upcoming
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Text(
+            "Up next", Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+            style = MaterialTheme.typography.titleLarge
+        )
+        if (tracks.isEmpty()) {
+            Text("Antrean sedang disiapkan", Modifier.padding(20.dp))
+        }
+        LazyColumn(Modifier.fillMaxHeight(0.7f)) {
+            items(tracks, key = { it.videoId }) { item ->
+                Column(
+                    Modifier.fillMaxWidth()
+                        .clickable { NetaPlayer.play(context, item) }
+                        .padding(horizontal = 20.dp, vertical = 10.dp)
+                ) {
+                    Text(item.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        item.artist, maxLines = 1, style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun RoundButton(icon: Int, label: String, onClick: () -> Unit) {
+    IconButton(
+        onClick = onClick,
+        modifier = Modifier.size(44.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.15f))
+    ) {
+        Icon(painterResource(icon), label, Modifier.size(22.dp), tint = Color.White)
+    }
+}
+
+@Composable
+private fun PlainButton(icon: Int, label: String, size: Int, onClick: () -> Unit) {
+    IconButton(onClick = onClick, modifier = Modifier.size((size + 20).dp)) {
+        Icon(painterResource(icon), label, Modifier.size(size.dp), tint = Color.White)
+    }
+}
+
+@Composable
+private fun ThinBar(
+    value: Float,
+    enabled: Boolean,
+    onChange: (Float) -> Unit,
+    onDone: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val change by rememberUpdatedState(onChange)
+    val done by rememberUpdatedState(onDone)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(28.dp)
+            .pointerInput(enabled) {
+                if (enabled) detectTapGestures {
+                    change((it.x / size.width).coerceIn(0f, 1f))
+                    done()
+                }
+            }
+            .pointerInput(enabled) {
+                if (enabled) detectHorizontalDragGestures(
+                    onDragEnd = { done() },
+                    onDragCancel = { done() }
+                ) { pointer, _ -> change((pointer.position.x / size.width).coerceIn(0f, 1f)) }
+            },
+        contentAlignment = Alignment.CenterStart
+    ) {
+        Box(Modifier.fillMaxWidth().height(7.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.3f)))
+        Box(Modifier.fillMaxWidth(value.coerceIn(0f, 1f)).height(7.dp).clip(CircleShape).background(Color.White))
     }
 }
