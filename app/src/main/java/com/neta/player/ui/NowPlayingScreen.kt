@@ -167,8 +167,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                     Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                 }
 
-                Spacer(Modifier.weight(1f))
-
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 HorizontalPager(
                     state = pager,
                     contentPadding = PaddingValues(horizontal = (screenWidth - cardSize) / 2),
@@ -200,6 +199,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                             art?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
                         }
                     }
+                }
                 }
 
                 Spacer(Modifier.height(16.dp))
@@ -266,38 +266,20 @@ fun NowPlayingScreen(onClose: () -> Unit) {
 
                 Spacer(Modifier.height(18.dp))
                 Row(
-                    modifier = Modifier
-                        .padding(horizontal = 20.dp)
-                        .fillMaxWidth()
-                        .drawBackdrop(
-                            backdrop = backdrop,
-                            shape = { barShape },
-                            effects = {
-                                vibrancy()
-                                blur(6.dp.toPx())
-                                lens(16.dp.toPx(), 32.dp.toPx())
-                            },
-                            onDrawSurface = { drawRect(Color.White.copy(alpha = 0.12f)) }
-                        )
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    PlainButton(R.drawable.ic_rewind, "Previous", 30) { NetaPlayer.previous() }
+                    PlainButton(R.drawable.ic_rewind, "Previous", 48) { NetaPlayer.previous() }
                     if (NetaPlayer.loading) {
-                        CircularProgressIndicator(Modifier.padding(10.dp).size(36.dp), color = Color.White)
+                        CircularProgressIndicator(Modifier.padding(12.dp).size(48.dp), color = Color.White)
                     } else {
                         PlainButton(
                             if (NetaPlayer.isPlaying) R.drawable.ic_pause else R.drawable.ic_play,
-                            if (NetaPlayer.isPlaying) "Pause" else "Play", 38
+                            if (NetaPlayer.isPlaying) "Pause" else "Play", 60
                         ) { NetaPlayer.play(context, track) }
                     }
-                    PlainButton(R.drawable.ic_forward, "Next", 30) { NetaPlayer.next() }
-                    PlainButton(R.drawable.ic_output, "Audio output", 26) {
-                        val opened = Build.VERSION.SDK_INT >= 34 &&
-                            MediaRouter2.getInstance(context).showSystemOutputSwitcher()
-                        if (!opened) Toast.makeText(context, "Tidak didukung di HP ini", Toast.LENGTH_SHORT).show()
-                    }
+                    PlainButton(R.drawable.ic_forward, "Next", 48) { NetaPlayer.next() }
                 }
 
                 Row(
@@ -315,6 +297,12 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                         onDone = {}
                     )
                     Icon(painterResource(R.drawable.ic_volume_high), null, Modifier.size(20.dp))
+                }
+
+                PlainButton(R.drawable.ic_output, "Audio output", 26) {
+                    val opened = Build.VERSION.SDK_INT >= 34 &&
+                        MediaRouter2.getInstance(context).showSystemOutputSwitcher()
+                    if (!opened) Toast.makeText(context, "Tidak didukung di HP ini", Toast.LENGTH_SHORT).show()
                 }
             }
         }
