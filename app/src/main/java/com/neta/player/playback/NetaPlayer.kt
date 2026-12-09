@@ -30,6 +30,7 @@ import com.metrolist.innertubex.extraction.ContentHints
 import com.metrolist.innertubex.extraction.ExtractedStream
 import com.metrolist.innertubex.extraction.InnerTubeExtractor
 import com.metrolist.innertubex.extraction.YtConfigParserImpl
+import com.neta.player.data.LibraryStore
 import com.neta.player.data.Track
 import com.neta.player.data.radioFor
 import io.ktor.client.HttpClient
@@ -86,6 +87,7 @@ object NetaPlayer {
     internal fun exo(context: Context): ExoPlayer = player ?: ExoPlayer.Builder(context.applicationContext)
         .build()
         .also { created ->
+            LibraryStore.init(context)
             val attributes = AudioAttributes.Builder()
                 .setUsage(C.USAGE_MEDIA)
                 .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
@@ -108,6 +110,7 @@ object NetaPlayer {
 
                 override fun onIsPlayingChanged(playing: Boolean) {
                     isPlaying = playing
+                    if (playing) current?.let { LibraryStore.addHistory(it) }
                 }
 
                 override fun onPlayerError(e: PlaybackException) {
@@ -251,6 +254,7 @@ object NetaPlayer {
         val track = queue.firstOrNull { it.videoId == preparedId } ?: return
         preparedId = null
         current = track
+        LibraryStore.addHistory(track)
         player?.removeMediaItem(0)
         if (currentIndex() >= queue.size - 3) refill()
         prepareNext()

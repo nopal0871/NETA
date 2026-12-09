@@ -117,7 +117,7 @@ fun SearchScreen() {
 }
 
 @Composable
-private fun TrackRow(track: Track) {
+internal fun TrackRow(track: Track) {
     val image by produceState(track.thumbnailUrl?.let { artwork.get(it) }, track.thumbnailUrl) {
         val url = track.thumbnailUrl ?: return@produceState
         value = artwork.get(url) ?: withContext(Dispatchers.IO) {

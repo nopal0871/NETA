@@ -26,6 +26,7 @@ import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
 import com.neta.player.R
+import com.neta.player.data.LibraryStore
 import com.neta.player.playback.NetaPlayer
 import java.net.URL
 import kotlinx.coroutines.Dispatchers
@@ -84,8 +85,17 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                     .padding(horizontal = 24.dp, vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                IconButton(onClick = onClose, modifier = Modifier.align(Alignment.Start)) {
-                    Icon(painterResource(R.drawable.ic_down), "Close")
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    IconButton(onClick = onClose) {
+                        Icon(painterResource(R.drawable.ic_down), "Close")
+                    }
+                    val favorite = LibraryStore.isFavorite(track.videoId)
+                    IconButton(onClick = { LibraryStore.toggleFavorite(track) }) {
+                        Icon(
+                            painterResource(if (favorite) R.drawable.ic_heart else R.drawable.ic_heart_outline),
+                            if (favorite) "Remove from favorites" else "Add to favorites"
+                        )
+                    }
                 }
                 Spacer(Modifier.weight(1f))
                 Box(
