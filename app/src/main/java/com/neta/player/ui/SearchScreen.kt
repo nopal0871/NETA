@@ -52,6 +52,7 @@ private val artwork = LruCache<String, ImageBitmap>(60)
 fun SearchScreen() {
     val focus = LocalFocusManager.current
     val state = SearchState
+    com.neta.player.data.SearchHistory.init(androidx.compose.ui.platform.LocalContext.current)
 
     LaunchedEffect(state.attempt, state.submitted) {
         val query = state.submitted
@@ -82,6 +83,7 @@ fun SearchScreen() {
                 state.submitted = state.query.trim()
                 state.loaded = ""
                 state.attempt++
+                com.neta.player.data.SearchHistory.add(state.query)
             })
         )
 
@@ -103,7 +105,23 @@ fun SearchScreen() {
         }
 
         val loading = state.submitted.isNotEmpty() && state.loaded != state.submitted
-        if (loading || state.message.isNotEmpty()) {
+        val showHints = state.query.trim() != state.submitted
+        if (showHints) {
+            if (state.query.isBlank() && com.neta.player.data.SearchHistory.items.isEmpty()) {
+                Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                    Text("Search for a song or artist", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            } else {
+                SearchHints(state.query) { picked ->
+                    focus.clearFocus()
+                    state.query = picked
+                    state.submitted = picked.trim()
+                    state.loaded = ""
+                    state.attempt++
+                    com.neta.player.data.SearchHistory.add(picked)
+                }
+            }
+        } else if (loading || state.message.isNotEmpty()) {
             Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
                 if (loading) CircularProgressIndicator()
                 else Text(state.message, color = MaterialTheme.colorScheme.onSurfaceVariant)
