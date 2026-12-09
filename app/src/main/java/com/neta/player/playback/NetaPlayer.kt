@@ -61,6 +61,9 @@ object NetaPlayer {
 
     val upcoming: List<Track>
         get() = queue.drop(currentIndex() + 1)
+
+    val items: List<Track> get() = queue
+    val index: Int get() = currentIndex()
     private var radioJob: Job? = null
     private var prefetchJob: Job? = null
     private var prefetchingId: String? = null

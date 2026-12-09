@@ -9,28 +9,25 @@ import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -39,16 +36,25 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.lens
+import com.kyant.backdrop.effects.vibrancy
 import com.neta.player.R
 import com.neta.player.data.LibraryStore
 import com.neta.player.data.Track
 import com.neta.player.playback.NetaPlayer
 import java.net.URL
+import kotlin.math.absoluteValue
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private fun time(ms: Long) = "%d:%02d".format(ms / 60000, ms / 1000 % 60)
@@ -61,11 +67,8 @@ private fun artworkOf(track: Track): ImageBitmap? {
         value = null
         val video = "https://i.ytimg.com/vi/${track.videoId}"
         val candidates = buildList {
-            if (track.isVideo) {
-                add("$video/maxresdefault.jpg")
-                add("$video/hq720.jpg")
-            }
-            track.thumbnailUrl?.let { add(it.replace(Regex("w\\d+-h\\d+"), "w1080-h1080")) }
+            if (track.isVideo) add("$video/hq720.jpg")
+            track.thumbnailUrl?.let { add(it.replace(Regex("w\\d+-h\\d+"), "w800-h800")) }
             add("$video/hqdefault.jpg")
         }
         value = withContext(Dispatchers.IO) {
@@ -79,15 +82,18 @@ private fun artworkOf(track: Track): ImageBitmap? {
     return image
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun NowPlayingScreen(onClose: () -> Unit) {
     val track = NetaPlayer.current ?: return
+    val items = NetaPlayer.items
+    val index = NetaPlayer.index
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val audio = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
     val maxVolume = remember { audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
-    val device = remember {
-        Settings.Global.getString(context.contentResolver, "device_name") ?: Build.MODEL
-    }
+    val backdrop = rememberLayerBackdrop()
+    val barShape = RoundedCornerShape(36.dp)
     val image = artworkOf(track)
 
     BackHandler(onBack = onClose)
@@ -98,7 +104,6 @@ fun NowPlayingScreen(onClose: () -> Unit) {
     var drag by remember { mutableStateOf<Float?>(null) }
     var showSource by remember { mutableStateOf(true) }
     var showMenu by remember { mutableStateOf(false) }
-    var showQueue by remember { mutableStateOf(false) }
 
     LaunchedEffect(track.videoId) {
         drag = null
@@ -124,60 +129,84 @@ fun NowPlayingScreen(onClose: () -> Unit) {
         else -> "Playing from Musik"
     }
 
+    val pager = rememberPagerState(initialPage = index.coerceAtLeast(0)) { items.size.coerceAtLeast(1) }
+    LaunchedEffect(index) {
+        if (index >= 0 && pager.currentPage != index) pager.animateScrollToPage(index)
+    }
+    LaunchedEffect(pager) {
+        snapshotFlow { pager.settledPage }.collect { page ->
+            val target = NetaPlayer.items.getOrNull(page)
+            if (target != null && target.videoId != NetaPlayer.current?.videoId) {
+                NetaPlayer.play(context, target)
+            }
+        }
+    }
+
     Surface(Modifier.fillMaxSize(), color = Color(0xFF141416), contentColor = Color.White) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            image?.let {
-                Image(it, null, Modifier.fillMaxSize().blur(80.dp), contentScale = ContentScale.Crop)
-            }
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)))
+            val cardSize = maxWidth * 0.62f
 
-            image?.let {
-                Image(
-                    it, null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(maxHeight * 0.62f)
-                        .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-                        .drawWithContent {
-                            drawContent()
-                            drawRect(
-                                Brush.verticalGradient(0.65f to Color.Black, 1f to Color.Transparent),
-                                blendMode = BlendMode.DstIn
-                            )
+            Box(Modifier.fillMaxSize().layerBackdrop(backdrop)) {
+                image?.let {
+                    Image(it, null, Modifier.fillMaxSize().blur(90.dp), contentScale = ContentScale.Crop)
+                }
+                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)))
+            }
+
+            Column(
+                modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Column(
+                    Modifier.clickable(onClick = onClose).padding(horizontal = 24.dp, vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(Modifier.size(width = 36.dp, height = 4.dp).clip(CircleShape).background(Color.White))
+                    Spacer(Modifier.height(8.dp))
+                    Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                }
+
+                Spacer(Modifier.weight(1f))
+
+                HorizontalPager(
+                    state = pager,
+                    contentPadding = PaddingValues(horizontal = (maxWidth - cardSize) / 2),
+                    pageSpacing = (-cardSize * 0.18f),
+                    modifier = Modifier.fillMaxWidth().height(cardSize + 24.dp)
+                ) { page ->
+                    val item = items.getOrNull(page)
+                    if (item != null) {
+                        val offset = (pager.currentPage - page) + pager.currentPageOffsetFraction
+                        val away = offset.absoluteValue.coerceAtMost(1.5f)
+                        val art = artworkOf(item)
+                        Box(
+                            Modifier
+                                .size(cardSize)
+                                .graphicsLayer {
+                                    cameraDistance = 14f * density
+                                    rotationY = (offset * 35f).coerceIn(-50f, 50f)
+                                    val scale = 1f - 0.16f * away
+                                    scaleX = scale
+                                    scaleY = scale
+                                    alpha = 1f - 0.3f * away.coerceAtMost(1f)
+                                }
+                                .clip(RoundedCornerShape(26.dp))
+                                .background(Color.White.copy(alpha = 0.1f))
+                                .clickable(enabled = page != pager.currentPage) {
+                                    scope.launch { pager.animateScrollToPage(page) }
+                                }
+                        ) {
+                            art?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
                         }
-                )
-            }
-
-            // Geser ke bawah atau ketuk garis untuk menutup.
-            var pulled by remember { mutableFloatStateOf(0f) }
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(maxHeight * 0.5f)
-                    .pointerInput(Unit) {
-                        detectVerticalDragGestures(
-                            onDragStart = { pulled = 0f },
-                            onDragEnd = { if (pulled > 120.dp.toPx()) onClose() }
-                        ) { _, amount -> pulled += amount }
                     }
-            )
-            Column(
-                Modifier.align(Alignment.TopCenter).statusBarsPadding()
-                    .clickable(onClick = onClose).padding(horizontal = 24.dp, vertical = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Box(Modifier.size(width = 36.dp, height = 4.dp).clip(CircleShape).background(Color.White))
-                Spacer(Modifier.height(8.dp))
-                Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-            }
+                }
 
-            Column(
-                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                    .navigationBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Spacer(Modifier.height(16.dp))
+
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Column(Modifier.weight(1f).padding(end = 12.dp)) {
                         Text(
                             track.title, Modifier.basicMarquee(),
@@ -193,8 +222,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                     }
                     val favorite = LibraryStore.isFavorite(track.videoId)
                     RoundButton(
-                        if (favorite) R.drawable.ic_star else R.drawable.ic_star_outline,
-                        "Favorite"
+                        if (favorite) R.drawable.ic_star else R.drawable.ic_star_outline, "Favorite"
                     ) { LibraryStore.toggleFavorite(track) }
                     Spacer(Modifier.width(10.dp))
                     Box {
@@ -204,8 +232,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                                 text = { Text("Share link") },
                                 onClick = {
                                     showMenu = false
-                                    val send = Intent(Intent.ACTION_SEND)
-                                        .setType("text/plain")
+                                    val send = Intent(Intent.ACTION_SEND).setType("text/plain")
                                         .putExtra(Intent.EXTRA_TEXT, "https://music.youtube.com/watch?v=${track.videoId}")
                                     context.startActivity(Intent.createChooser(send, null))
                                 }
@@ -214,50 +241,71 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                     }
                 }
 
-                Spacer(Modifier.height(28.dp))
-                ThinBar(
-                    value = progress,
-                    enabled = ready,
-                    onChange = { drag = it },
-                    onDone = {
-                        drag?.let {
-                            position = (it * duration).toLong()
-                            NetaPlayer.seekTo(position)
+                Spacer(Modifier.height(18.dp))
+                Column(Modifier.padding(horizontal = 24.dp)) {
+                    ThinBar(
+                        value = progress, enabled = ready,
+                        onChange = { drag = it },
+                        onDone = {
+                            drag?.let {
+                                position = (it * duration).toLong()
+                                NetaPlayer.seekTo(position)
+                            }
+                            drag = null
                         }
-                        drag = null
-                    }
-                )
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(time(shown), style = MaterialTheme.typography.labelMedium, color = faded)
-                    Text(
-                        "-" + time(if (ready) duration - shown else 0L),
-                        style = MaterialTheme.typography.labelMedium, color = faded
                     )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(time(shown), style = MaterialTheme.typography.labelMedium, color = faded)
+                        Text(
+                            "-" + time(if (ready) duration - shown else 0L),
+                            style = MaterialTheme.typography.labelMedium, color = faded
+                        )
+                    }
                 }
 
+                Spacer(Modifier.height(18.dp))
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 22.dp),
+                    modifier = Modifier
+                        .padding(horizontal = 20.dp)
+                        .fillMaxWidth()
+                        .drawBackdrop(
+                            backdrop = backdrop,
+                            shape = { barShape },
+                            effects = {
+                                vibrancy()
+                                blur(6.dp.toPx())
+                                lens(16.dp.toPx(), 32.dp.toPx())
+                            },
+                            onDrawSurface = { drawRect(Color.White.copy(alpha = 0.12f)) }
+                        )
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    PlainButton(R.drawable.ic_rewind, "Previous", 48) { NetaPlayer.previous() }
+                    PlainButton(R.drawable.ic_rewind, "Previous", 30) { NetaPlayer.previous() }
                     if (NetaPlayer.loading) {
-                        CircularProgressIndicator(Modifier.padding(12.dp).size(48.dp), color = Color.White)
+                        CircularProgressIndicator(Modifier.padding(10.dp).size(36.dp), color = Color.White)
                     } else {
                         PlainButton(
                             if (NetaPlayer.isPlaying) R.drawable.ic_pause else R.drawable.ic_play,
-                            if (NetaPlayer.isPlaying) "Pause" else "Play",
-                            60
+                            if (NetaPlayer.isPlaying) "Pause" else "Play", 38
                         ) { NetaPlayer.play(context, track) }
                     }
-                    PlainButton(R.drawable.ic_forward, "Next", 48) { NetaPlayer.next() }
+                    PlainButton(R.drawable.ic_forward, "Next", 30) { NetaPlayer.next() }
+                    PlainButton(R.drawable.ic_output, "Audio output", 26) {
+                        val opened = Build.VERSION.SDK_INT >= 34 &&
+                            MediaRouter2.getInstance(context).showSystemOutputSwitcher()
+                        if (!opened) Toast.makeText(context, "Tidak didukung di HP ini", Toast.LENGTH_SHORT).show()
+                    }
                 }
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.padding(horizontal = 28.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Icon(painterResource(R.drawable.ic_volume_low), null, Modifier.size(18.dp))
                     ThinBar(
-                        value = volume,
-                        enabled = true,
+                        value = volume, enabled = true,
                         modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
                         onChange = {
                             volume = it
@@ -266,57 +314,6 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                         onDone = {}
                     )
                     Icon(painterResource(R.drawable.ic_volume_high), null, Modifier.size(20.dp))
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly
-                ) {
-                    PlainButton(R.drawable.ic_lyrics, "Lyrics", 26) {
-                        Toast.makeText(context, "Lirik menyusul", Toast.LENGTH_SHORT).show()
-                    }
-                    PlainButton(R.drawable.ic_output, "Audio output", 26) {
-                        val opened = Build.VERSION.SDK_INT >= 34 &&
-                            MediaRouter2.getInstance(context).showSystemOutputSwitcher()
-                        if (!opened) {
-                            Toast.makeText(context, "Tidak didukung di HP ini", Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                    PlainButton(R.drawable.ic_queue, "Queue", 26) { showQueue = true }
-                }
-                Text(device, style = MaterialTheme.typography.labelMedium, color = faded)
-            }
-        }
-    }
-
-    if (showQueue) QueueSheet { showQueue = false }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun QueueSheet(onDismiss: () -> Unit) {
-    val context = LocalContext.current
-    val tracks = NetaPlayer.upcoming
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Text(
-            "Up next", Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-            style = MaterialTheme.typography.titleLarge
-        )
-        if (tracks.isEmpty()) {
-            Text("Antrean sedang disiapkan", Modifier.padding(20.dp))
-        }
-        LazyColumn(Modifier.fillMaxHeight(0.7f)) {
-            items(tracks, key = { it.videoId }) { item ->
-                Column(
-                    Modifier.fillMaxWidth()
-                        .clickable { NetaPlayer.play(context, item) }
-                        .padding(horizontal = 20.dp, vertical = 10.dp)
-                ) {
-                    Text(item.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        item.artist, maxLines = 1, style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
             }
         }
