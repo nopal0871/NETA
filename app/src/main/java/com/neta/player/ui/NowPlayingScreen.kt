@@ -16,6 +16,9 @@ import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -104,6 +107,8 @@ fun NowPlayingScreen(onClose: () -> Unit) {
     var drag by remember { mutableStateOf<Float?>(null) }
     var showSource by remember { mutableStateOf(true) }
     var showMenu by remember { mutableStateOf(false) }
+    var showQueue by remember { mutableStateOf(false) }
+    var swipeUp by remember { mutableFloatStateOf(0f) }
 
     LaunchedEffect(track.videoId) {
         drag = null
@@ -167,7 +172,15 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                     Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                 }
 
-                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier.weight(1f).fillMaxWidth().pointerInput(Unit) {
+                        detectVerticalDragGestures(
+                            onDragStart = { swipeUp = 0f },
+                            onDragEnd = { if (swipeUp > 80.dp.toPx()) showQueue = true }
+                        ) { _, amount -> swipeUp -= amount }
+                    },
+                    contentAlignment = Alignment.Center
+                ) {
                 HorizontalPager(
                     state = pager,
                     contentPadding = PaddingValues(horizontal = (screenWidth - cardSize) / 2),
@@ -299,10 +312,46 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                     Icon(painterResource(R.drawable.ic_volume_high), null, Modifier.size(20.dp))
                 }
 
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                PlainButton(R.drawable.ic_queue, "Queue", 26) { showQueue = true }
                 PlainButton(R.drawable.ic_output, "Audio output", 26) {
                     val opened = Build.VERSION.SDK_INT >= 34 &&
                         MediaRouter2.getInstance(context).showSystemOutputSwitcher()
                     if (!opened) Toast.makeText(context, "Tidak didukung di HP ini", Toast.LENGTH_SHORT).show()
+                }
+                }
+                if (showQueue) QueueSheet { showQueue = false }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun QueueSheet(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val tracks = NetaPlayer.upcoming
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Text(
+            "Up next", Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+            style = MaterialTheme.typography.titleLarge
+        )
+        if (tracks.isEmpty()) Text("Antrean sedang disiapkan", Modifier.padding(20.dp))
+        LazyColumn(Modifier.fillMaxHeight(0.7f)) {
+            items(tracks, key = { it.videoId }) { item ->
+                Column(
+                    Modifier.fillMaxWidth()
+                        .clickable {
+                            NetaPlayer.play(context, item)
+                            onDismiss()
+                        }
+                        .padding(horizontal = 20.dp, vertical = 10.dp)
+                ) {
+                    Text(item.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        item.artist, maxLines = 1, style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }
