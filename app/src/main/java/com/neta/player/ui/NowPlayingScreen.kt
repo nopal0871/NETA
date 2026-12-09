@@ -324,10 +324,10 @@ fun NowPlayingScreen(onClose: () -> Unit) {
 
                 androidx.compose.animation.AnimatedVisibility(
                     visible = !showLyrics || chrome,
-                    enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(600)) +
-                        androidx.compose.animation.expandVertically(androidx.compose.animation.core.tween(600)),
-                    exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(600)) +
-                        androidx.compose.animation.shrinkVertically(androidx.compose.animation.core.tween(600))
+                    enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(900)) +
+                        androidx.compose.animation.expandVertically(androidx.compose.animation.core.tween(900)),
+                    exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(900)) +
+                        androidx.compose.animation.shrinkVertically(androidx.compose.animation.core.tween(900))
                 ) {
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Spacer(Modifier.height(18.dp))
