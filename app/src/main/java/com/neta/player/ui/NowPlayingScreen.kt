@@ -144,7 +144,8 @@ fun NowPlayingScreen(onClose: () -> Unit) {
 
     Surface(Modifier.fillMaxSize(), color = Color(0xFF141416), contentColor = Color.White) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            val cardSize = maxWidth * 0.62f
+            val screenWidth = maxWidth
+            val cardSize = screenWidth * 0.62f
 
             Box(Modifier.fillMaxSize().layerBackdrop(backdrop)) {
                 image?.let {
@@ -170,7 +171,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
 
                 HorizontalPager(
                     state = pager,
-                    contentPadding = PaddingValues(horizontal = (maxWidth - cardSize) / 2),
+                    contentPadding = PaddingValues(horizontal = (screenWidth - cardSize) / 2),
                     pageSpacing = (-cardSize * 0.18f),
                     modifier = Modifier.fillMaxWidth().height(cardSize + 24.dp)
                 ) { page ->
