@@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
@@ -39,18 +40,24 @@ object LyricsRepo {
 
         // Urutan = prioritas. Semua dipanggil serentak; yang menang adalah
         // sumber berprioritas tertinggi yang punya lirik sinkron.
-        val sources = listOf<Pair<String, () -> Lyrics?>>(
-            "SimpMusic" to { simp(track.videoId, seconds) },
-            "BetterLyrics" to { betterLyrics(title, artist, seconds) },
-            "LRCLIB" to { lrclib(title, artist, seconds) },
-            "KuGou" to { kugou(title, artist, seconds) },
-            "Unison" to { unison(title, artist, seconds) }
+        // Sumber bawah baru dipanggil 2 detik kemudian, dan batal kalau yang atas sudah berhasil.
+        val sources = listOf<Triple<String, Long, () -> Lyrics?>>(
+            Triple("SimpMusic", 0L, { simp(track.videoId, seconds) }),
+            Triple("BetterLyrics", 0L, { betterLyrics(title, artist, seconds) }),
+            Triple("LyricsPlus", 0L, { lyricsPlus(title, artist, seconds) }),
+            Triple("LRCLIB", 0L, { lrclib(title, artist, seconds) }),
+            Triple("KuGou", 2000L, { kugou(title, artist, seconds) }),
+            Triple("Unison", 2000L, { unison(title, artist, seconds) }),
+            Triple("Megalobiz", 2000L, { megalobiz(title, artist) })
         )
 
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val result = try {
-            val jobs = sources.map { (name, fetch) ->
-                name to scope.async { runCatching { fetch() }.getOrNull() }
+            val jobs = sources.map { (name, wait, fetch) ->
+                name to scope.async {
+                    if (wait > 0) delay(wait)
+                    runCatching { fetch() }.getOrNull()
+                }
             }
             var plain: Lyrics? = null
             var best: Lyrics? = null
@@ -157,6 +164,62 @@ object LyricsRepo {
             build(lrc, "")?.let { return it }
         }
         return null
+    }
+
+    private val plusHosts = listOf(
+        "https://lyricsplus.prjktla.my.id",
+        "https://lyricsplus.atomix.one",
+        "https://lyricsplus.binimum.org",
+        "https://lyricsplus.prjktla.workers.dev",
+        "https://lyricsplus-seven.vercel.app",
+        "https://lyrics-plus-backend.vercel.app"
+    )
+
+    // Server komunitas dengan beberapa cadangan; dicoba berurutan sampai ada yang berisi lirik.
+    private fun lyricsPlus(title: String, artist: String, seconds: Int): Lyrics? {
+        val duration = if (seconds > 0) "&duration=$seconds" else ""
+        for (host in plusHosts) {
+            val body = httpGet(
+                "$host/v2/lyrics/get?title=${enc(title)}&artist=${enc(artist)}$duration"
+            ) ?: continue
+            val items = runCatching { JSONObject(body).optJSONArray("lyrics") }.getOrNull() ?: continue
+            val lines = mutableListOf<LyricLine>()
+            for (i in 0 until items.length()) {
+                val item = items.optJSONObject(i) ?: continue
+                var line = text(item, "text")
+                if (line.isBlank()) {
+                    val syllables = item.optJSONArray("syllabus")
+                    if (syllables != null) {
+                        line = (0 until syllables.length()).joinToString("") {
+                            text(syllables.getJSONObject(it), "text")
+                        }
+                    }
+                }
+                lines.add(LyricLine(item.optLong("time", 0L), line.trim()))
+            }
+            val sorted = lines.sortedBy { it.timeMs }
+            if (sorted.size >= 2 && sorted.any { it.timeMs > 0 }) return Lyrics(sorted, true, "")
+        }
+        return null
+    }
+
+    // HTML dari situs komunitas: paling rapuh dan tidak disaring durasi, jadi paling akhir.
+    private fun megalobiz(title: String, artist: String): Lyrics? {
+        val query = enc("$artist $title".trim())
+        val results = httpGet("https://www.megalobiz.com/searchall?qry=$query", "text/html") ?: return null
+        val link = Regex("""href=["'](/lrc/maker/download/[^"']+)["']""", RegexOption.IGNORE_CASE)
+            .find(results)?.groupValues?.get(1) ?: return null
+        val page = httpGet("https://www.megalobiz.com" + link.replace("&amp;", "&"), "text/html")
+            ?: return null
+        val raw = Regex(
+            """id=["']lrc_[^"']*_details["'][^>]*>(.*?)</span>""",
+            setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
+        ).find(page)?.groupValues?.get(1) ?: return null
+        val lrc = decodeEntities(
+            raw.replace(Regex("(?i)<br\\s*/?>"), "\n").replace(Regex("<[^>]+>"), "")
+        )
+        val lines = parseLrc(lrc)
+        return if (lines.size >= 2 && lines.any { it.text.isNotBlank() }) Lyrics(lines, true, "") else null
     }
 
     // Database kiriman komunitas: cakupan tipis, makanya prioritas terakhir.
@@ -305,12 +368,12 @@ object LyricsRepo {
 
     private fun enc(value: String): String = URLEncoder.encode(value, "UTF-8")
 
-    private fun httpGet(address: String): String? {
+    private fun httpGet(address: String, accept: String = "application/json"): String? {
         val connection = URL(address).openConnection() as HttpURLConnection
         connection.connectTimeout = 4000
         connection.readTimeout = 6000
         connection.setRequestProperty("User-Agent", "NETA/1.0 (https://github.com/nopal0871/NETA)")
-        connection.setRequestProperty("Accept", "application/json")
+        connection.setRequestProperty("Accept", accept)
         return try {
             if (connection.responseCode == 200) connection.inputStream.bufferedReader().use { it.readText() } else null
         } finally {

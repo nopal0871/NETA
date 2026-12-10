@@ -66,6 +66,8 @@ private fun LyricsList(lyrics: Lyrics) {
         "KuGou" -> "https://www.kugou.com"
         "BetterLyrics" -> "https://betterlyrics.org"
         "Unison" -> "https://unison.boidu.dev"
+        "LyricsPlus" -> "https://github.com/ibratabian17/YouLyPlus"
+        "Megalobiz" -> "https://www.megalobiz.com"
         else -> null
     }
 
