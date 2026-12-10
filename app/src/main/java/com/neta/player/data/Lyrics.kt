@@ -40,26 +40,30 @@ object LyricsRepo {
         }
 
         val title = cleanTitle(track.title, track.artist)
+        val titles = titleVariants(title)
         val artist = firstArtist(track.artist)
         val seconds = seconds(track.duration)
 
         // Pilihan pengguna: Auto = semua sumber berurutan; atau satu sumber saja.
         // Tiga teratas langsung dipanggil, tiga berikutnya setelah 1 detik, sisanya 2,5 detik;
         // yang bawah batal kalau yang atas sudah berhasil.
-        val registry: Map<String, () -> Lyrics?> = mapOf(
-            "SimpMusic" to { simp(track.videoId, seconds) },
-            "BetterLyrics" to { betterLyrics(title, artist, seconds) },
-            "BiniLyrics" to { bini(title, artist, seconds) },
-            "lrc.red" to { lrcRed(title, artist, seconds) },
-            "LyricsPlus" to { lyricsPlus(title, artist, seconds) },
-            "LRCLIB" to { lrclib(title, artist, seconds) },
-            "KuGou" to { kugou(title, artist, seconds) },
-            "Unison" to { unison(title, artist, seconds) },
-            "Megalobiz" to { megalobiz(title, artist) }
+        val registry: Map<String, (String) -> Lyrics?> = mapOf(
+            "SimpMusic" to { _: String -> simp(track.videoId, seconds) },
+            "BetterLyrics" to { t: String -> betterLyrics(t, artist, seconds) },
+            "BiniLyrics" to { t: String -> bini(t, artist, seconds) },
+            "lrc.red" to { t: String -> lrcRed(t, artist, seconds) },
+            "LyricsPlus" to { t: String -> lyricsPlus(t, artist, seconds) },
+            "LRCLIB" to { t: String -> lrclib(t, artist, seconds) },
+            "KuGou" to { t: String -> kugou(t, artist, seconds) },
+            "Unison" to { t: String -> unison(t, artist, seconds) },
+            "Megalobiz" to { t: String -> megalobiz(t, artist) }
         )
         val sources = LyricsPrefs.active().mapIndexedNotNull { index, name ->
             registry[name]?.let { fetch ->
-                Triple(name, if (index < 3) 0L else if (index < 6) 1000L else 2500L, fetch)
+                // Tiap sumber mencoba varian judul berurutan sampai ada yang berhasil.
+                val variants = if (name == "SimpMusic") titles.take(1) else titles
+                val run: () -> Lyrics? = { variants.firstNotNullOfOrNull { t -> fetch(t) } }
+                Triple(name, if (index < 3) 0L else if (index < 6) 1000L else 2500L, run)
             }
         }
 
@@ -433,10 +437,19 @@ object LyricsRepo {
         text.trim().split(":").map { it.toInt() }.fold(0) { acc, n -> acc * 60 + n }
     }.getOrDefault(0)
 
+    // Judul YouTube sering berbentuk "Judul asli - Romaji"; coba juga tiap bagiannya.
+    private fun titleVariants(title: String): List<String> {
+        val parts = title.split(" - ").map { it.trim() }.filter { it.isNotEmpty() }
+        return (listOf(title) + parts).distinct().take(3)
+    }
+
+    // Nama artis tanpa keterangan di kurung, mis. "Nama (CV: ...)" menjadi "Nama".
     private fun firstArtist(artist: String): String =
         artist.replace(" - Topic", "")
+            .replace(Regex("\\s*[(\\[][^)\\]]*[)\\]]"), "")
             .split(Regex("\\s*(,|&|;| x | feat\\.?| ft\\.?)\\s*", RegexOption.IGNORE_CASE))
             .first().trim()
+            .ifBlank { artist.trim() }
 
     private fun cleanTitle(title: String, artist: String): String {
         var t = title.replace(
