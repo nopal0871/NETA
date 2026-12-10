@@ -27,6 +27,7 @@ import androidx.compose.ui.semantics.Role
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.drawBackdrop
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
@@ -39,6 +40,35 @@ private enum class NetaTab(val label: String, @DrawableRes val icon: Int) {
 }
 
 @Composable
+private fun GlassCircle(
+    backdrop: com.kyant.backdrop.Backdrop,
+    icon: Int,
+    description: String,
+    onClick: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    Box(
+        modifier = Modifier
+            .size(56.dp)
+            .drawBackdrop(
+                backdrop = backdrop,
+                shape = { androidx.compose.foundation.shape.CircleShape },
+                effects = {
+                    vibrancy()
+                    blur(16.dp.toPx())
+                    lens(16.dp.toPx(), 32.dp.toPx())
+                },
+                onDrawSurface = { drawRect(colors.surface.copy(alpha = 0.82f)) }
+            )
+            .clip(androidx.compose.foundation.shape.CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(painterResource(icon), contentDescription = description, tint = colors.onSurface)
+    }
+}
+
+@Composable
 fun NetaApp() {
     var selected by rememberSaveable { mutableStateOf(NetaTab.Home) }
     BackHandler(enabled = selected != NetaTab.Home) { selected = NetaTab.Home }
@@ -48,11 +78,31 @@ fun NetaApp() {
     val backdrop = rememberLayerBackdrop()
     val barShape = RoundedCornerShape(36.dp)
 
+    // Gulir ke bawah: bar mengecil. Gulir ke atas: kembali normal.
+    val compact = remember { mutableStateOf(false) }
+    val scrollWatcher = remember {
+        object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+            override fun onPreScroll(
+                available: androidx.compose.ui.geometry.Offset,
+                source: androidx.compose.ui.input.nestedscroll.NestedScrollSource
+            ): androidx.compose.ui.geometry.Offset {
+                if (available.y < -12f) compact.value = true
+                else if (available.y > 12f) compact.value = false
+                return androidx.compose.ui.geometry.Offset.Zero
+            }
+        }
+    }
+    val enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(350)) +
+        androidx.compose.animation.slideInVertically(androidx.compose.animation.core.tween(350)) { it / 2 }
+    val exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(250)) +
+        androidx.compose.animation.slideOutVertically(androidx.compose.animation.core.tween(250)) { it / 2 }
+
     Surface(Modifier.fillMaxSize(), color = colors.background) {
         Box {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .nestedScroll(scrollWatcher)
                     .layerBackdrop(backdrop)
                     .background(colors.background)
                     .statusBarsPadding(),
@@ -65,49 +115,93 @@ fun NetaApp() {
                 else Text(selected.label, style = MaterialTheme.typography.headlineMedium)
             }
 
-            if (!developerOpen) {
+            // ----- Tampilan normal: mini player di atas, navbar di bawah -----
+            androidx.compose.animation.AnimatedVisibility(
+                visible = !compact.value && !developerOpen,
+                enter = enter, exit = exit,
+                modifier = Modifier.align(Alignment.BottomCenter)
+            ) {
                 MiniPlayer(
                     backdrop,
                     onOpen = { showPlayer = true },
                     modifier = Modifier
-                        .align(Alignment.BottomCenter)
                         .navigationBarsPadding()
                         .padding(start = 20.dp, end = 20.dp, bottom = 90.dp)
                 )
             }
 
-            Row(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 12.dp)
-                    .fillMaxWidth()
-                    .drawBackdrop(
-                        backdrop = backdrop,
-                        shape = { barShape },
-                        effects = {
-                            vibrancy()
-                            blur(4.dp.toPx())
-                            lens(16.dp.toPx(), 32.dp.toPx())
-                        },
-                        onDrawSurface = { drawRect(colors.surface.copy(alpha = 0.4f)) }
-                    )
-                    .padding(6.dp)
+            androidx.compose.animation.AnimatedVisibility(
+                visible = !compact.value,
+                enter = enter, exit = exit,
+                modifier = Modifier.align(Alignment.BottomCenter)
             ) {
-                NetaTab.entries.forEach { tab ->
-                    val active = selected == tab
-                    val tint = if (active) colors.onSurface else colors.onSurfaceVariant
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(30.dp))
-                            .background(if (active) colors.onSurface.copy(alpha = 0.12f) else Color.Transparent)
-                            .selectable(selected = active, role = Role.Tab) { selected = tab }
-                            .padding(vertical = 8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Icon(painterResource(tab.icon), contentDescription = null, tint = tint)
-                        Text(tab.label, color = tint, style = MaterialTheme.typography.labelSmall)
+                Row(
+                    modifier = Modifier
+                        .navigationBarsPadding()
+                        .padding(horizontal = 20.dp, vertical = 12.dp)
+                        .fillMaxWidth()
+                        .drawBackdrop(
+                            backdrop = backdrop,
+                            shape = { barShape },
+                            effects = {
+                                vibrancy()
+                                blur(12.dp.toPx())
+                                lens(16.dp.toPx(), 32.dp.toPx())
+                            },
+                            onDrawSurface = { drawRect(colors.surface.copy(alpha = 0.7f)) }
+                        )
+                        .padding(6.dp)
+                ) {
+                    NetaTab.entries.forEach { tab ->
+                        val active = selected == tab
+                        val tint = if (active) colors.onSurface else colors.onSurfaceVariant
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(30.dp))
+                                .background(if (active) colors.onSurface.copy(alpha = 0.12f) else Color.Transparent)
+                                .selectable(selected = active, role = Role.Tab) { selected = tab }
+                                .padding(vertical = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Icon(painterResource(tab.icon), contentDescription = null, tint = tint)
+                            Text(tab.label, color = tint, style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+            }
+
+            // ----- Tampilan ringkas: [tab aktif] | mini player | [Search atau Home] -----
+            androidx.compose.animation.AnimatedVisibility(
+                visible = compact.value,
+                enter = enter, exit = exit,
+                modifier = Modifier.align(Alignment.BottomCenter)
+            ) {
+                // Kanan selalu Search; bila Search sedang aktif, kanan jadi Home.
+                val other = if (selected == NetaTab.Search) NetaTab.Home else NetaTab.Search
+                Row(
+                    modifier = Modifier
+                        .navigationBarsPadding()
+                        .padding(horizontal = 20.dp, vertical = 12.dp)
+                        .fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    GlassCircle(backdrop, selected.icon, selected.label) {
+                        compact.value = false
+                    }
+                    if (!developerOpen) {
+                        MiniPlayer(
+                            backdrop,
+                            onOpen = { showPlayer = true },
+                            modifier = Modifier.weight(1f),
+                            compact = true
+                        )
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
+                    GlassCircle(backdrop, other.icon, other.label) {
+                        selected = other
                     }
                 }
             }

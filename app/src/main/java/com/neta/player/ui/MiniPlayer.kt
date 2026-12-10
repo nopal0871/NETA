@@ -30,7 +30,7 @@ import com.neta.player.playback.NetaPlayer
 internal var developerOpen by mutableStateOf(false)
 
 @Composable
-fun MiniPlayer(backdrop: Backdrop, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+fun MiniPlayer(backdrop: Backdrop, onOpen: () -> Unit, modifier: Modifier = Modifier, compact: Boolean = false) {
     val track = NetaPlayer.current ?: return
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
@@ -44,10 +44,10 @@ fun MiniPlayer(backdrop: Backdrop, onOpen: () -> Unit, modifier: Modifier = Modi
                 shape = { shape },
                 effects = {
                     vibrancy()
-                    blur(8.dp.toPx())
+                    blur(16.dp.toPx())
                     lens(16.dp.toPx(), 32.dp.toPx())
                 },
-                onDrawSurface = { drawRect(colors.surface.copy(alpha = 0.6f)) }
+                onDrawSurface = { drawRect(colors.surface.copy(alpha = 0.82f)) }
             )
             .clip(shape)
             .clickable(onClick = onOpen)
@@ -64,8 +64,10 @@ fun MiniPlayer(backdrop: Backdrop, onOpen: () -> Unit, modifier: Modifier = Modi
                 overflow = TextOverflow.Ellipsis
             )
         }
-        IconButton(onClick = { NetaPlayer.previous() }) {
-            Icon(painterResource(R.drawable.ic_previous), "Previous", tint = colors.onSurface)
+        if (!compact) {
+            IconButton(onClick = { NetaPlayer.previous() }) {
+                Icon(painterResource(R.drawable.ic_previous), "Previous", tint = colors.onSurface)
+            }
         }
         if (NetaPlayer.loading) {
             CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp), strokeWidth = 2.dp)
@@ -78,8 +80,10 @@ fun MiniPlayer(backdrop: Backdrop, onOpen: () -> Unit, modifier: Modifier = Modi
                 )
             }
         }
-        IconButton(onClick = { NetaPlayer.next() }) {
-            Icon(painterResource(R.drawable.ic_next), "Next", tint = colors.onSurface)
+        if (!compact) {
+            IconButton(onClick = { NetaPlayer.next() }) {
+                Icon(painterResource(R.drawable.ic_next), "Next", tint = colors.onSurface)
+            }
         }
     }
 }
