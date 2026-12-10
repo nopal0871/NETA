@@ -5,8 +5,13 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -16,48 +21,92 @@ data class LyricLine(val timeMs: Long, val text: String)
 data class Lyrics(val lines: List<LyricLine>, val synced: Boolean, val source: String)
 
 object LyricsRepo {
+    private const val RETRY_AFTER_MS = 120_000L
+
     private val found = ConcurrentHashMap<String, Lyrics>()
-    private val missed = ConcurrentHashMap.newKeySet<String>()
+    private val missed = ConcurrentHashMap<String, Long>()
 
     suspend fun load(track: Track): Lyrics? = withContext(Dispatchers.IO) {
         found[track.videoId]?.let { return@withContext it }
-        if (track.videoId in missed) return@withContext null
+        val missedAt = missed[track.videoId]
+        if (missedAt != null && System.currentTimeMillis() - missedAt < RETRY_AFTER_MS) {
+            return@withContext null
+        }
 
         val title = cleanTitle(track.title, track.artist)
         val artist = firstArtist(track.artist)
         val seconds = seconds(track.duration)
 
+        // Urutan = prioritas. Semua dipanggil serentak; yang menang adalah
+        // sumber berprioritas tertinggi yang punya lirik sinkron.
         val sources = listOf<Pair<String, () -> Lyrics?>>(
-            "SimpMusic" to { simp(track.videoId) },
+            "SimpMusic" to { simp(track.videoId, seconds) },
+            "BetterLyrics" to { betterLyrics(title, artist, seconds) },
             "LRCLIB" to { lrclib(title, artist, seconds) },
-            "KuGou" to { kugou(title, artist, seconds) }
+            "KuGou" to { kugou(title, artist, seconds) },
+            "Unison" to { unison(title, artist, seconds) }
         )
 
-        var plain: Lyrics? = null
-        for ((name, fetch) in sources) {
-            val result = runCatching { fetch() }.getOrNull() ?: continue
-            val lyrics = result.copy(source = name)
-            if (lyrics.synced) {
-                found[track.videoId] = lyrics
-                return@withContext lyrics
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val result = try {
+            val jobs = sources.map { (name, fetch) ->
+                name to scope.async { runCatching { fetch() }.getOrNull() }
             }
-            if (plain == null) plain = lyrics
+            var plain: Lyrics? = null
+            var best: Lyrics? = null
+            for ((name, job) in jobs) {
+                val got = withTimeoutOrNull(9000) { job.await() } ?: continue
+                val lyrics = got.copy(source = name)
+                if (lyrics.synced) {
+                    best = lyrics
+                    break
+                }
+                if (plain == null) plain = lyrics
+            }
+            best ?: plain
+        } finally {
+            scope.cancel()
         }
-        val fallback = plain
-        if (fallback != null) found[track.videoId] = fallback else missed.add(track.videoId)
-        fallback
+
+        if (result != null) {
+            found[track.videoId] = result
+            missed.remove(track.videoId)
+        } else {
+            missed[track.videoId] = System.currentTimeMillis()
+        }
+        result
     }
 
     // ---- Sumber ----
 
-    private fun simp(videoId: String): Lyrics? {
+    private fun simp(videoId: String, seconds: Int): Lyrics? {
         val body = httpGet("https://api-lyrics.simpmusic.org/v1/${enc(videoId)}") ?: return null
         val data = JSONObject(body).optJSONArray("data") ?: return null
+        var best: JSONObject? = null
+        var gap = Int.MAX_VALUE
         for (i in 0 until data.length()) {
             val item = data.getJSONObject(i)
-            build(text(item, "syncedLyrics"), text(item, "plainLyric"))?.let { return it }
+            val diff = if (seconds > 0 && !item.isNull("duration")) {
+                Math.abs(item.optInt("duration", 0) - seconds)
+            } else 0
+            if (seconds > 0 && diff > 10) continue
+            if (diff < gap) {
+                gap = diff
+                best = item
+            }
         }
-        return null
+        val item = best ?: return null
+        val plain = text(item, "plainLyrics").ifBlank { text(item, "plainLyric") }
+        return build(text(item, "syncedLyrics"), plain)
+    }
+
+    // Jawabannya TTML dari Apple Music; bungkusnya (JSON atau mentah) ditangani fromBody.
+    private fun betterLyrics(title: String, artist: String, seconds: Int): Lyrics? {
+        val duration = if (seconds > 0) "&d=$seconds" else ""
+        val body = httpGet(
+            "https://lyrics-api.boidu.dev/getLyrics?s=${enc(title)}&a=${enc(artist)}$duration"
+        ) ?: return null
+        return fromBody(body)
     }
 
     private fun lrclib(title: String, artist: String, seconds: Int): Lyrics? {
@@ -84,7 +133,6 @@ object LyricsRepo {
         return build(text(item, "syncedLyrics"), text(item, "plainLyrics"))
     }
 
-    // Endpoint KuGou ditulis dari ingatan: kalau meleset, sumber ini dilewati begitu saja.
     private fun kugou(title: String, artist: String, seconds: Int): Lyrics? {
         val keyword = enc("$artist $title")
         val duration = if (seconds > 0) "&duration=${seconds * 1000}" else ""
@@ -111,6 +159,27 @@ object LyricsRepo {
         return null
     }
 
+    // Database kiriman komunitas: cakupan tipis, makanya prioritas terakhir.
+    private fun unison(title: String, artist: String, seconds: Int): Lyrics? {
+        val duration = if (seconds > 0) "&duration=$seconds" else ""
+        val body = httpGet(
+            "https://unison.boidu.dev/lyrics?song=${enc(title)}&artist=${enc(artist)}$duration"
+        ) ?: return null
+        val root = JSONObject(body)
+        if (!root.optBoolean("success")) return null
+        val data = root.optJSONObject("data") ?: return null
+        val content = text(data, "lyrics")
+        if (content.isBlank()) return null
+        val format = text(data, "format")
+        val sync = text(data, "syncType")
+        return when {
+            format.equals("ttml", ignoreCase = true) ->
+                parseTtml(content).takeIf { it.size >= 2 }?.let { Lyrics(it, true, "") }
+            sync.equals("plain", ignoreCase = true) -> build("", content)
+            else -> build(content, content)
+        }
+    }
+
     // ---- Pembantu ----
 
     private fun build(synced: String, plain: String): Lyrics? {
@@ -122,6 +191,67 @@ object LyricsRepo {
             return Lyrics(plain.lines().map { LyricLine(-1L, it.trim()) }, false, "")
         }
         return null
+    }
+
+    // Jawaban bisa TTML mentah, atau JSON yang membungkus TTML/LRC di salah satu field.
+    private fun fromBody(body: String): Lyrics? {
+        val trimmed = body.trim()
+        val candidates = mutableListOf<String>()
+        if (trimmed.startsWith("{")) {
+            collect(runCatching { JSONObject(trimmed) }.getOrNull(), candidates)
+        } else if (trimmed.startsWith("[")) {
+            collect(runCatching { JSONArray(trimmed) }.getOrNull(), candidates)
+        } else {
+            candidates.add(trimmed)
+        }
+        candidates.firstOrNull { it.contains("<tt") }?.let { xml ->
+            val lines = parseTtml(xml)
+            if (lines.size >= 2) return Lyrics(lines, true, "")
+        }
+        val stamp = Regex("\\[\\d{1,3}:\\d{2}")
+        return candidates.firstOrNull { stamp.containsMatchIn(it) }?.let { build(it, "") }
+    }
+
+    private fun collect(node: Any?, out: MutableList<String>) {
+        when (node) {
+            is JSONObject -> node.keys().forEach { collect(node.opt(it), out) }
+            is JSONArray -> for (i in 0 until node.length()) collect(node.opt(i), out)
+            is String -> out.add(node)
+        }
+    }
+
+    // TTML (format Apple): satu <p> per baris, waktu mulai di atribut begin.
+    internal fun parseTtml(xml: String): List<LyricLine> {
+        val paragraph = Regex("<p\\b([^>]*)>(.*?)</p>", RegexOption.DOT_MATCHES_ALL)
+        val begin = Regex("\\bbegin=\"([^\"]+)\"")
+        val tags = Regex("<[^>]+>")
+        val out = mutableListOf<LyricLine>()
+        for (m in paragraph.findAll(xml)) {
+            val start = begin.find(m.groupValues[1])?.groupValues?.get(1)?.let { ttmlTime(it) } ?: continue
+            val line = decodeEntities(tags.replace(m.groupValues[2], ""))
+                .replace(Regex("\\s+"), " ").trim()
+            out.add(LyricLine(start, line))
+        }
+        return out.sortedBy { it.timeMs }
+    }
+
+    private fun ttmlTime(value: String): Long? {
+        val v = value.trim()
+        if (v.endsWith("ms")) return v.removeSuffix("ms").toDoubleOrNull()?.toLong()
+        if (v.endsWith("s")) return v.removeSuffix("s").toDoubleOrNull()?.let { (it * 1000).toLong() }
+        var total = 0.0
+        for (part in v.split(":")) total = total * 60 + (part.toDoubleOrNull() ?: return null)
+        return (total * 1000).toLong()
+    }
+
+    private fun decodeEntities(value: String): String {
+        var out = value
+            .replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
+            .replace("&quot;", "\"").replace("&apos;", "'")
+        out = Regex("&#x([0-9a-fA-F]+);").replace(out) {
+            it.groupValues[1].toInt(16).toChar().toString()
+        }
+        return Regex("&#(\\d+);").replace(out) { it.groupValues[1].toInt().toChar().toString() }
     }
 
     internal fun parseLrc(content: String): List<LyricLine> {
@@ -177,9 +307,10 @@ object LyricsRepo {
 
     private fun httpGet(address: String): String? {
         val connection = URL(address).openConnection() as HttpURLConnection
-        connection.connectTimeout = 5000
+        connection.connectTimeout = 4000
         connection.readTimeout = 6000
         connection.setRequestProperty("User-Agent", "NETA/1.0 (https://github.com/nopal0871/NETA)")
+        connection.setRequestProperty("Accept", "application/json")
         return try {
             if (connection.responseCode == 200) connection.inputStream.bufferedReader().use { it.readText() } else null
         } finally {

@@ -64,6 +64,8 @@ private fun LyricsList(lyrics: Lyrics) {
         "SimpMusic" -> "https://www.simpmusic.org"
         "LRCLIB" -> "https://lrclib.net"
         "KuGou" -> "https://www.kugou.com"
+        "BetterLyrics" -> "https://betterlyrics.org"
+        "Unison" -> "https://unison.boidu.dev"
         else -> null
     }
 
