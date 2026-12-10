@@ -27,6 +27,11 @@ object LyricsRepo {
     private val found = ConcurrentHashMap<String, Lyrics>()
     private val missed = ConcurrentHashMap<String, Long>()
 
+    fun clearCache() {
+        found.clear()
+        missed.clear()
+    }
+
     suspend fun load(track: Track): Lyrics? = withContext(Dispatchers.IO) {
         found[track.videoId]?.let { return@withContext it }
         val missedAt = missed[track.videoId]
@@ -38,20 +43,25 @@ object LyricsRepo {
         val artist = firstArtist(track.artist)
         val seconds = seconds(track.duration)
 
-        // Urutan = prioritas. Semua dipanggil serentak; yang menang adalah
-        // sumber berprioritas tertinggi yang punya lirik sinkron.
-        // Sumber bawah baru dipanggil 2 detik kemudian, dan batal kalau yang atas sudah berhasil.
-        val sources = listOf<Triple<String, Long, () -> Lyrics?>>(
-            Triple("SimpMusic", 0L, { simp(track.videoId, seconds) }),
-            Triple("BetterLyrics", 0L, { betterLyrics(title, artist, seconds) }),
-            Triple("BiniLyrics", 1000L, { bini(title, artist, seconds) }),
-            Triple("lrc.red", 1000L, { lrcRed(title, artist, seconds) }),
-            Triple("LyricsPlus", 1000L, { lyricsPlus(title, artist, seconds) }),
-            Triple("LRCLIB", 0L, { lrclib(title, artist, seconds) }),
-            Triple("KuGou", 2500L, { kugou(title, artist, seconds) }),
-            Triple("Unison", 2500L, { unison(title, artist, seconds) }),
-            Triple("Megalobiz", 2500L, { megalobiz(title, artist) })
+        // Pilihan pengguna: Auto = semua sumber berurutan; atau satu sumber saja.
+        // Tiga teratas langsung dipanggil, tiga berikutnya setelah 1 detik, sisanya 2,5 detik;
+        // yang bawah batal kalau yang atas sudah berhasil.
+        val registry: Map<String, () -> Lyrics?> = mapOf(
+            "SimpMusic" to { simp(track.videoId, seconds) },
+            "BetterLyrics" to { betterLyrics(title, artist, seconds) },
+            "BiniLyrics" to { bini(title, artist, seconds) },
+            "lrc.red" to { lrcRed(title, artist, seconds) },
+            "LyricsPlus" to { lyricsPlus(title, artist, seconds) },
+            "LRCLIB" to { lrclib(title, artist, seconds) },
+            "KuGou" to { kugou(title, artist, seconds) },
+            "Unison" to { unison(title, artist, seconds) },
+            "Megalobiz" to { megalobiz(title, artist) }
         )
+        val sources = LyricsPrefs.active().mapIndexedNotNull { index, name ->
+            registry[name]?.let { fetch ->
+                Triple(name, if (index < 3) 0L else if (index < 6) 1000L else 2500L, fetch)
+            }
+        }
 
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val result = try {

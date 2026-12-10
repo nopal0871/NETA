@@ -46,32 +46,36 @@ private fun lyricIndex(lyrics: Lyrics): Int {
 
 @Composable
 internal fun LyricsView(lyrics: Lyrics?, loading: Boolean, modifier: Modifier = Modifier) {
+    var showSources by remember { mutableStateOf(false) }
     Box(modifier, contentAlignment = Alignment.Center) {
         when {
             lyrics != null && lyrics.lines.isNotEmpty() -> LyricsList(lyrics)
             loading -> CircularProgressIndicator(color = Color.White)
-            else -> Text("Lyrics not available", color = Color.White.copy(alpha = 0.6f))
+            else -> Text(
+                if (com.neta.player.data.LyricsPrefs.selected != null)
+                    "No lyrics from ${com.neta.player.data.LyricsPrefs.selected}.\nChoose Auto in Sources."
+                else "Lyrics not available",
+                color = Color.White.copy(alpha = 0.6f),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
         }
+        Text(
+            "Sources ▾",
+            style = MaterialTheme.typography.labelMedium,
+            color = Color.White.copy(alpha = 0.7f),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(horizontal = 24.dp, vertical = 8.dp)
+                .clickable { showSources = true }
+        )
     }
+    if (showSources) LyricsSourcesDialog(lyrics?.source) { showSources = false }
 }
 
 @Composable
 private fun LyricsList(lyrics: Lyrics) {
     val state = rememberLazyListState()
     val active = lyricIndex(lyrics)
-    val uri = LocalUriHandler.current
-    val link = when (lyrics.source) {
-        "SimpMusic" -> "https://www.simpmusic.org"
-        "LRCLIB" -> "https://lrclib.net"
-        "KuGou" -> "https://www.kugou.com"
-        "BetterLyrics" -> "https://betterlyrics.org"
-        "Unison" -> "https://unison.boidu.dev"
-        "LyricsPlus" -> "https://github.com/ibratabian17/YouLyPlus"
-        "Megalobiz" -> "https://www.megalobiz.com"
-        "BiniLyrics" -> "https://github.com/binimum"
-        "lrc.red" -> "https://lrc.red"
-        else -> null
-    }
 
     LaunchedEffect(active) {
         if (active < 0 || state.isScrollInProgress) return@LaunchedEffect
@@ -114,17 +118,12 @@ private fun LyricsList(lyrics: Lyrics) {
                 }
             }
         }
-        if (link != null) {
-            Text(
-                "Lyrics by ${lyrics.source}",
-                style = MaterialTheme.typography.labelMedium,
-                color = Color.White.copy(alpha = 0.7f),
-                textDecoration = TextDecoration.Underline,
-                modifier = Modifier
-                    .padding(horizontal = 24.dp, vertical = 8.dp)
-                    .clickable { runCatching { uri.openUri(link) } }
-            )
-        }
+        Text(
+            "Lyrics by ${lyrics.source}",
+            style = MaterialTheme.typography.labelMedium,
+            color = Color.White.copy(alpha = 0.7f),
+            modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)
+        )
     }
 }
 

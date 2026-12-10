@@ -136,8 +136,10 @@ fun NowPlayingScreen(onClose: () -> Unit) {
     }
 
     BackHandler(enabled = showLyrics) { showLyrics = false }
-    LaunchedEffect(track.videoId) {
+    com.neta.player.data.LyricsPrefs.init(context)
+    LaunchedEffect(track.videoId, com.neta.player.data.LyricsPrefs.version) {
         lyricsLoading = true
+        lyrics = null
         lyrics = com.neta.player.data.LyricsRepo.load(track)
         lyricsLoading = false
     }
