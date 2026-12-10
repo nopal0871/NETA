@@ -161,8 +161,13 @@ fun NowPlayingScreen(onClose: () -> Unit) {
     }
 
     val pager = rememberPagerState(initialPage = index.coerceAtLeast(0)) { items.size.coerceAtLeast(1) }
+    // Saat lirik terbuka pager tidak tampil: jangan digeser (akan menggantung menunggu layout).
     LaunchedEffect(index) {
-        if (index >= 0 && pager.currentPage != index) pager.animateScrollToPage(index)
+        if (!showLyrics && index >= 0 && pager.currentPage != index) pager.animateScrollToPage(index)
+    }
+    // Begitu lirik ditutup, langsung loncat ke lagu yang sedang diputar.
+    LaunchedEffect(showLyrics) {
+        if (!showLyrics && index >= 0 && pager.currentPage != index) pager.scrollToPage(index)
     }
     LaunchedEffect(pager) {
         snapshotFlow { pager.settledPage }.collect { page ->
@@ -247,11 +252,34 @@ fun NowPlayingScreen(onClose: () -> Unit) {
 
             Column(
                 modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
-                    .pointerInput(Unit) {
+                    .pointerInput(showLyrics) {
                         awaitPointerEventScope {
+                            var startX = 0f
+                            var startY = 0f
+                            var armed = false
                             while (true) {
                                 val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-                                if (event.type == androidx.compose.ui.input.pointer.PointerEventType.Press) touch++
+                                val change = event.changes.firstOrNull() ?: continue
+                                when (event.type) {
+                                    androidx.compose.ui.input.pointer.PointerEventType.Press -> {
+                                        touch++
+                                        startX = change.position.x
+                                        startY = change.position.y
+                                        // Mode lirik: hanya dari header; mode kartu: dari 45% bagian atas.
+                                        val zone = if (showLyrics) 100.dp.toPx() else size.height * 0.45f
+                                        armed = startY < zone
+                                    }
+                                    androidx.compose.ui.input.pointer.PointerEventType.Move -> {
+                                        val dy = change.position.y - startY
+                                        val dx = change.position.x - startX
+                                        if (armed && dy > 120.dp.toPx() && dy > Math.abs(dx) * 2) {
+                                            armed = false
+                                            onClose()
+                                        }
+                                    }
+                                    androidx.compose.ui.input.pointer.PointerEventType.Release -> armed = false
+                                    else -> {}
+                                }
                             }
                         }
                     },
