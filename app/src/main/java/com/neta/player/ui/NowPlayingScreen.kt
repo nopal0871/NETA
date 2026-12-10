@@ -173,22 +173,35 @@ fun NowPlayingScreen(onClose: () -> Unit) {
         }
     }
 
-    val titleRow: @Composable () -> Unit = {
+    val titleRow: @Composable (Boolean) -> Unit = { compact ->
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 24.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    if (compact) {
+                        Box(
+                            Modifier.size(48.dp).clip(RoundedCornerShape(10.dp))
+                                .background(Color.White.copy(alpha = 0.1f))
+                        ) {
+                            image?.let {
+                                Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                            }
+                        }
+                        Spacer(Modifier.width(12.dp))
+                    }
                     Column(Modifier.weight(1f).padding(end = 12.dp)) {
                         Text(
                             track.title, Modifier.basicMarquee(),
-                            style = MaterialTheme.typography.titleLarge,
+                            style = if (compact) MaterialTheme.typography.titleMedium
+                                else MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold, maxLines = 1
                         )
                         Text(
                             NetaPlayer.error ?: track.artist,
-                            style = MaterialTheme.typography.titleMedium,
+                            style = if (compact) MaterialTheme.typography.bodyMedium
+                                else MaterialTheme.typography.titleMedium,
                             color = if (NetaPlayer.error != null) Color(0xFFFFB4AB) else faded,
-                            maxLines = 2, overflow = TextOverflow.Ellipsis
+                            maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis
                         )
                     }
                     val favorite = LibraryStore.isFavorite(track.videoId)
@@ -261,7 +274,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
 
                 androidx.compose.animation.AnimatedVisibility(
                     visible = showLyrics, enter = slowIn, exit = slowOut
-                ) { titleRow() }
+                ) { titleRow(true) }
                 Box(
                     Modifier.weight(1f).fillMaxWidth().pointerInput(Unit) {
                         detectVerticalDragGestures(
@@ -317,7 +330,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
 
                 androidx.compose.animation.AnimatedVisibility(
                     visible = !showLyrics, enter = slowIn, exit = slowOut
-                ) { titleRow() }
+                ) { titleRow(false) }
 
                 androidx.compose.animation.AnimatedVisibility(
                     visible = !showLyrics, enter = slowIn, exit = slowOut
