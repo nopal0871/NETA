@@ -27,6 +27,8 @@ import androidx.compose.ui.semantics.Role
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.drawBackdrop
+import androidx.compose.foundation.clickable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.lens
