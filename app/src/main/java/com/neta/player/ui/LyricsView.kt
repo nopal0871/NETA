@@ -68,6 +68,8 @@ private fun LyricsList(lyrics: Lyrics) {
         "Unison" -> "https://unison.boidu.dev"
         "LyricsPlus" -> "https://github.com/ibratabian17/YouLyPlus"
         "Megalobiz" -> "https://www.megalobiz.com"
+        "BiniLyrics" -> "https://github.com/binimum"
+        "lrc.red" -> "https://lrc.red"
         else -> null
     }
 

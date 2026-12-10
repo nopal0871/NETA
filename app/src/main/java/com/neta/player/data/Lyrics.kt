@@ -44,11 +44,13 @@ object LyricsRepo {
         val sources = listOf<Triple<String, Long, () -> Lyrics?>>(
             Triple("SimpMusic", 0L, { simp(track.videoId, seconds) }),
             Triple("BetterLyrics", 0L, { betterLyrics(title, artist, seconds) }),
-            Triple("LyricsPlus", 0L, { lyricsPlus(title, artist, seconds) }),
+            Triple("BiniLyrics", 1000L, { bini(title, artist, seconds) }),
+            Triple("lrc.red", 1000L, { lrcRed(title, artist, seconds) }),
+            Triple("LyricsPlus", 1000L, { lyricsPlus(title, artist, seconds) }),
             Triple("LRCLIB", 0L, { lrclib(title, artist, seconds) }),
-            Triple("KuGou", 2000L, { kugou(title, artist, seconds) }),
-            Triple("Unison", 2000L, { unison(title, artist, seconds) }),
-            Triple("Megalobiz", 2000L, { megalobiz(title, artist) })
+            Triple("KuGou", 2500L, { kugou(title, artist, seconds) }),
+            Triple("Unison", 2500L, { unison(title, artist, seconds) }),
+            Triple("Megalobiz", 2500L, { megalobiz(title, artist) })
         )
 
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -220,6 +222,83 @@ object LyricsRepo {
         )
         val lines = parseLrc(lrc)
         return if (lines.size >= 2 && lines.any { it.text.isNotBlank() }) Lyrics(lines, true, "") else null
+    }
+
+    private val versionWords = setOf(
+        "live", "remix", "acoustic", "instrumental", "karaoke", "cover",
+        "demo", "sped", "slowed", "reverb", "nightcore"
+    )
+
+    private fun norm(value: String): String =
+        value.lowercase()
+            .replace(Regex("[(\\[][^)\\]]*[)\\]]"), " ")
+            .substringBefore(" - ")
+            .replace(Regex("[^\\p{L}\\p{N}]+"), "")
+
+    private fun versionOf(value: String): Set<String> =
+        Regex("\\p{L}+").findAll(value.lowercase()).map { it.value }.filter { it in versionWords }.toSet()
+
+    private fun artistSet(value: String): Set<String> =
+        value.lowercase()
+            .split(Regex("\\s*(,|&|;|/| x | feat\\.?| ft\\.?| and )\\s*"))
+            .map { norm(it) }
+            .filter { it.isNotEmpty() }
+            .toSet()
+
+    // Hanya terima rekaman yang pasti sama: judul, versi, artis, dan durasi (maks 4 detik) cocok.
+    private fun pickHit(
+        hits: JSONArray, title: String, artist: String, seconds: Int,
+        titleKeys: List<String>, artistKeys: List<String>
+    ): JSONObject? {
+        val wantTitle = norm(title)
+        val wantVersion = versionOf(title)
+        val wantArtists = artistSet(artist)
+        var best: JSONObject? = null
+        var gap = Double.MAX_VALUE
+        for (i in 0 until hits.length()) {
+            val hit = hits.optJSONObject(i) ?: continue
+            val hitTitle = titleKeys.map { text(hit, it) }.firstOrNull { it.isNotBlank() } ?: continue
+            if (norm(hitTitle) != wantTitle || versionOf(hitTitle) != wantVersion) continue
+            val hitArtist = artistKeys.map { text(hit, it) }.firstOrNull { it.isNotBlank() } ?: continue
+            if (artistSet(hitArtist).intersect(wantArtists).isEmpty()) continue
+            val duration = hit.optDouble("duration", 0.0)
+            val known = seconds > 0 && duration > 0
+            val diff = if (known) Math.abs(duration - seconds) else 0.0
+            if (known && diff > 4) continue
+            if (diff < gap) {
+                gap = diff
+                best = hit
+            }
+        }
+        return best
+    }
+
+    // Pencarian kecil yang menunjuk dokumen TTML Apple Music (per suku kata).
+    private fun bini(title: String, artist: String, seconds: Int): Lyrics? {
+        val duration = if (seconds > 0) "&duration=$seconds" else ""
+        val body = httpGet(
+            "https://lyrics-api.binimum.org/?track=${enc(title)}&artist=${enc(artist)}$duration"
+        ) ?: return null
+        val hits = JSONObject(body).optJSONArray("results") ?: return null
+        val hit = pickHit(hits, title, artist, seconds, listOf("track_name"), listOf("artist_name"))
+            ?: return null
+        val url = text(hit, "lyricsUrl")
+        if (url.isBlank()) return null
+        return httpGet(url, "*/*")?.let { fromBody(it) }
+    }
+
+    // Dokumen TTML disimpan per kode ISRC: cari dulu rekamannya, lalu unduh dokumennya.
+    private fun lrcRed(title: String, artist: String, seconds: Int): Lyrics? {
+        val body = httpGet("https://lrc.red/search.json?q=${enc("$title $artist".trim())}") ?: return null
+        val root = JSONObject(body)
+        val hits = root.optJSONArray("hits") ?: root.optJSONArray("results") ?: return null
+        val hit = pickHit(
+            hits, title, artist, seconds,
+            listOf("title", "track_name", "name"), listOf("artist", "artist_name")
+        ) ?: return null
+        val isrc = text(hit, "isrc").trim().uppercase()
+        if (!Regex("[A-Z]{2}[A-Z0-9]{3}\\d{7}").matches(isrc)) return null
+        return httpGet("https://lrc.red/s/$isrc.ttml", "*/*")?.let { fromBody(it) }
     }
 
     // Database kiriman komunitas: cakupan tipis, makanya prioritas terakhir.
