@@ -273,7 +273,9 @@ private fun Featured(track: Track, onPlay: () -> Unit) {
 @Composable
 private fun Cover(url: String?, px: Int, radius: Dp, modifier: Modifier) {
     val key = url?.let { "$it@$px" }
-    val image by produceState(key?.let { covers.get(it) }, key) {
+    val image by produceState<ImageBitmap?>(key?.let { covers.get(it) }, key) {
+        // Kotak bisa dipakai ulang untuk lagu lain: selalu reset ke cache (atau kosong).
+        value = key?.let { covers.get(it) }
         if (url == null || key == null || value != null) return@produceState
         val sized = url.replace(Regex("w\\d+-h\\d+"), "w$px-h$px")
         value = withContext(Dispatchers.IO) {
