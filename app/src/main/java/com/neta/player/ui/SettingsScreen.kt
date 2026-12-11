@@ -47,17 +47,17 @@ fun SettingsScreen(onBack: () -> Unit) {
         }
 
         Group("Theme") {
-            Option("Follow system", UiPrefs.theme == 0) { UiPrefs.setTheme(0) }
-            Option("Light", UiPrefs.theme == 1) { UiPrefs.setTheme(1) }
-            Option("Dark", UiPrefs.theme == 2) { UiPrefs.setTheme(2) }
+            Option("Follow system", UiPrefs.theme == 0) { UiPrefs.chooseTheme(0) }
+            Option("Light", UiPrefs.theme == 1) { UiPrefs.chooseTheme(1) }
+            Option("Dark", UiPrefs.theme == 2) { UiPrefs.chooseTheme(2) }
         }
         Group("Navigation bar") {
-            Option("Blur", UiPrefs.navBlur) { UiPrefs.setNavBlur(true) }
-            Option("Transparent", !UiPrefs.navBlur) { UiPrefs.setNavBlur(false) }
+            Option("Blur", UiPrefs.navBlur) { UiPrefs.chooseNavBlur(true) }
+            Option("Transparent", !UiPrefs.navBlur) { UiPrefs.chooseNavBlur(false) }
         }
         Group("Mini player") {
-            Option("Blur", UiPrefs.miniBlur) { UiPrefs.setMiniBlur(true) }
-            Option("Transparent", !UiPrefs.miniBlur) { UiPrefs.setMiniBlur(false) }
+            Option("Blur", UiPrefs.miniBlur) { UiPrefs.chooseMiniBlur(true) }
+            Option("Transparent", !UiPrefs.miniBlur) { UiPrefs.chooseMiniBlur(false) }
         }
         Spacer(Modifier.height(200.dp))
     }

@@ -26,17 +26,17 @@ object UiPrefs {
         miniBlur = p.getBoolean("miniBlur", true)
     }
 
-    fun setTheme(value: Int) {
+    fun chooseTheme(value: Int) {
         theme = value
         prefs?.edit()?.putInt("theme", value)?.apply()
     }
 
-    fun setNavBlur(value: Boolean) {
+    fun chooseNavBlur(value: Boolean) {
         navBlur = value
         prefs?.edit()?.putBoolean("navBlur", value)?.apply()
     }
 
-    fun setMiniBlur(value: Boolean) {
+    fun chooseMiniBlur(value: Boolean) {
         miniBlur = value
         prefs?.edit()?.putBoolean("miniBlur", value)?.apply()
     }
