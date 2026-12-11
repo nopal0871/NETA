@@ -79,6 +79,14 @@ object NetaPlayer {
     var repeatMode by mutableStateOf(0)
         private set
     private var originalTail: List<String>? = null
+    // Lagu yang dihapus pengguna tidak boleh dikembalikan oleh radio; topUp = pengganti yang tertunda.
+    private var removedIds = emptySet<String>()
+    private var topUp = 0
+
+    // Antrean kosong padahal AutoPlay menyala: isi dari radio.
+    fun ensureQueue() {
+        if (autoplayOn && current != null && upcoming.isEmpty()) refill()
+    }
 
     // Ubah antrean; bila lagu berikutnya ikut berubah, buang yang sudah disiapkan lalu siapkan ulang.
     private fun mutateQueue(change: () -> Unit) {
@@ -167,7 +175,13 @@ object NetaPlayer {
     fun removeFromQueue(videoId: String) {
         val idx = queue.indexOfFirst { it.videoId == videoId }
         if (idx <= currentIndex()) return
+        removedIds = removedIds + videoId
         mutateQueue { queue = queue.filter { it.videoId != videoId } }
+        // Aturan hapus 1, tambah 1: ambil satu lagu pengganti dari radio.
+        if (autoplayOn) {
+            topUp += 1
+            refill(limit = topUp)
+        }
     }
     private var radioJob: Job? = null
     private var prefetchJob: Job? = null
@@ -300,6 +314,8 @@ object NetaPlayer {
         radioJob?.cancel()
         queue = tracks.drop(start)
         originalTail = null
+        removedIds = emptySet()
+        topUp = 0
         if (shuffle) {
             originalTail = queue.drop(1).map { it.videoId }
             queue = queue.take(1) + queue.drop(1).shuffled()
@@ -322,6 +338,8 @@ object NetaPlayer {
             // Dari luar antrean: riwayat sebelumnya dibuang, mulai antrean baru dari lagu ini.
             queue = listOf(track)
             autoIds = emptySet()
+            removedIds = emptySet()
+            topUp = 0
         }
         play(context, track)
     }
@@ -398,7 +416,7 @@ object NetaPlayer {
         return full.substringBefore("(").substringBefore("[").trim().ifEmpty { full }
     }
 
-    private fun refill(advance: Boolean = false) {
+    private fun refill(advance: Boolean = false, limit: Int = Int.MAX_VALUE) {
         if (!autoplayOn) return
         val seed = current ?: return
         radioJob?.cancel()
@@ -412,7 +430,10 @@ object NetaPlayer {
             }
             val ids = queue.map { it.videoId }.toHashSet()
             val titles = queue.map { titleKey(it) }.toHashSet()
-            val added = more.filter { ids.add(it.videoId) && titles.add(titleKey(it)) }
+            val added = more
+                .filter { it.videoId !in removedIds && ids.add(it.videoId) && titles.add(titleKey(it)) }
+                .take(limit)
+            topUp = 0
             autoIds = autoIds + added.map { it.videoId }
             queue = queue + added
             if (advance && current?.videoId == seed.videoId) {

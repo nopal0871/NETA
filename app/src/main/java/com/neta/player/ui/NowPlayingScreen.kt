@@ -469,6 +469,11 @@ private fun QueueSheet(onDismiss: () -> Unit) {
     val current = NetaPlayer.current
     val upNext = NetaPlayer.upNext
     val autoList = NetaPlayer.autoPlay
+    // Selama sebuah baris sedang digeser, usap ke bawah untuk menutup sheet dimatikan.
+    var swiping by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(upNext.isEmpty() && autoList.isEmpty()) {
+        if (upNext.isEmpty() && autoList.isEmpty()) NetaPlayer.ensureQueue()
+    }
     val soft = Color.White.copy(alpha = 0.65f)
 
     // Nuansa: warna dominan cover lagu yang sedang diputar.
@@ -486,7 +491,8 @@ private fun QueueSheet(onDismiss: () -> Unit) {
         onDismissRequest = onDismiss,
         sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = container,
-        contentColor = Color.White
+        contentColor = Color.White,
+        sheetGesturesEnabled = !swiping
     ) {
         if (current != null) {
             Row(
@@ -533,7 +539,8 @@ private fun QueueSheet(onDismiss: () -> Unit) {
                 QueueRow(
                     entry, soft, container, "Play next",
                     onRemove = { NetaPlayer.removeFromQueue(entry.videoId) },
-                    onAdd = { NetaPlayer.playNext(entry.videoId) }
+                    onAdd = { NetaPlayer.playNext(entry.videoId) },
+                    onSwiping = { swiping = it }
                 ) {
                     NetaPlayer.play(context, entry)
                 }
@@ -558,7 +565,8 @@ private fun QueueSheet(onDismiss: () -> Unit) {
                     QueueRow(
                         entry, soft, container, "Add to queue",
                         onRemove = { NetaPlayer.removeFromQueue(entry.videoId) },
-                        onAdd = { NetaPlayer.addToQueue(entry.videoId) }
+                        onAdd = { NetaPlayer.addToQueue(entry.videoId) },
+                        onSwiping = { swiping = it }
                     ) {
                         NetaPlayer.play(context, entry)
                     }
@@ -578,6 +586,7 @@ private fun QueueRow(
     addLabel: String,
     onRemove: () -> Unit,
     onAdd: () -> Unit,
+    onSwiping: (Boolean) -> Unit,
     onClick: () -> Unit
 ) {
     val removeNow by androidx.compose.runtime.rememberUpdatedState(onRemove)
@@ -592,6 +601,11 @@ private fun QueueRow(
             false // baris kembali ke tempat; daftar sendiri yang berubah
         }
     )
+    val swipingNow = state.dismissDirection != androidx.compose.material3.SwipeToDismissBoxValue.Settled
+    val report by androidx.compose.runtime.rememberUpdatedState(onSwiping)
+    androidx.compose.runtime.LaunchedEffect(swipingNow) { report(swipingNow) }
+    // Baris yang hilang di tengah geseran tidak boleh meninggalkan sheet dalam keadaan terkunci.
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { report(false) } }
     androidx.compose.material3.SwipeToDismissBox(
         state = state,
         backgroundContent = {
