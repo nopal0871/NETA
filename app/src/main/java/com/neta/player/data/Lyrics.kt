@@ -100,6 +100,53 @@ object LyricsRepo {
         result
     }
 
+    private val probed = ConcurrentHashMap<String, Map<String, Lyrics?>>()
+
+    fun probedFor(videoId: String): Map<String, Lyrics?>? = probed[videoId]
+
+    // Cek semua sumber sekaligus untuk satu lagu. onResult dipanggil begitu tiap sumber selesai:
+    // Lyrics = ada, null = tidak ada / gagal / lebih dari 9 detik.
+    suspend fun probe(track: Track, onResult: (String, Lyrics?) -> Unit): Map<String, Lyrics?> =
+        withContext(Dispatchers.IO) {
+            val title = cleanTitle(track.title, track.artist)
+            val titles = titleVariants(title)
+            val artist = firstArtist(track.artist)
+            val seconds = seconds(track.duration)
+            val registry: Map<String, (String) -> Lyrics?> = mapOf(
+                "SimpMusic" to { _: String -> simp(track.videoId, seconds) },
+                "BetterLyrics" to { t: String -> betterLyrics(t, artist, seconds) },
+                "BiniLyrics" to { t: String -> bini(t, artist, seconds) },
+                "lrc.red" to { t: String -> lrcRed(t, artist, seconds) },
+                "LyricsPlus" to { t: String -> lyricsPlus(t, artist, seconds) },
+                "LRCLIB" to { t: String -> lrclib(t, artist, seconds) },
+                "KuGou" to { t: String -> kugou(t, artist, seconds) },
+                "Unison" to { t: String -> unison(t, artist, seconds) },
+                "Megalobiz" to { t: String -> megalobiz(t, artist) }
+            )
+            val out = java.util.Collections.synchronizedMap(HashMap<String, Lyrics?>())
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            try {
+                LyricsPrefs.ALL.mapNotNull { name ->
+                    val fetch = registry[name] ?: return@mapNotNull null
+                    scope.async {
+                        val variants = if (name == "SimpMusic") titles.take(1) else titles
+                        val work = scope.async {
+                            runCatching { variants.firstNotNullOfOrNull { t -> fetch(t) } }.getOrNull()
+                        }
+                        val got = withTimeoutOrNull(9000) { work.await() }?.copy(source = name)
+                        out[name] = got
+                        onResult(name, got)
+                    }
+                }.forEach { it.await() }
+            } finally {
+                scope.cancel()
+            }
+            val done = HashMap(out)
+            // Hasil kosong semua (misalnya offline) tidak disimpan, supaya dicek ulang nanti.
+            if (done.values.any { it != null }) probed[track.videoId] = done
+            done
+        }
+
     // ---- Sumber ----
 
     private fun simp(videoId: String, seconds: Int): Lyrics? {
