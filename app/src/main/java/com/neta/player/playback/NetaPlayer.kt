@@ -198,7 +198,7 @@ object NetaPlayer {
         val first = tracks.getOrNull(start) ?: return
         appContext = context.applicationContext
         radioJob?.cancel()
-        queue = tracks
+        queue = tracks.drop(start)
         autoIds = emptySet()
         play(context, first)
     }
@@ -214,12 +214,9 @@ object NetaPlayer {
         appContext = context.applicationContext
         if (current?.videoId != track.videoId) {
             radioJob?.cancel()
-            // Lagu dari luar antrean/radio: riwayat sebelumnya dibuang, mulai antrean baru.
-            // Lagu yang memang ada di antrean: antrean dipertahankan, cukup loncat ke sana.
-            if (queue.none { it.videoId == track.videoId }) {
-                queue = listOf(track)
-                autoIds = emptySet()
-            }
+            // Dari luar antrean: riwayat sebelumnya dibuang, mulai antrean baru dari lagu ini.
+            queue = listOf(track)
+            autoIds = emptySet()
         }
         play(context, track)
     }
