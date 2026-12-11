@@ -57,9 +57,11 @@ fun MiniPlayer(backdrop: Backdrop, onOpen: () -> Unit, modifier: Modifier = Modi
             )
             .clip(shape)
             .clickable(onClick = onOpen)
-            .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+            .padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        TrackCover(track.thumbnailUrl, 44.dp, 12.dp)
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(track.title, color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
