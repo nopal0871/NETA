@@ -25,13 +25,20 @@ import androidx.compose.ui.unit.dp
 fun ProfileScreen() {
     var showDeveloper by rememberSaveable { mutableStateOf(false) }
 
+    var showSettings by rememberSaveable { mutableStateOf(false) }
+
     BackHandler(enabled = showDeveloper) { showDeveloper = false }
+    BackHandler(enabled = showSettings) { showSettings = false }
 
     if (showDeveloper) {
         DeveloperScreen(onBack = { showDeveloper = false })
+    } else if (showSettings) {
+        SettingsScreen(onBack = { showSettings = false })
     } else {
         Page("Profile") {
-            Item("Appearance", "Follows system theme")
+            Item("Appearance", com.neta.player.data.UiPrefs.summary()) {
+                showSettings = true
+            }
             Item("Playback", "Coming soon")
             Item("About Developer", "Meet the maker of NETA") {
                 showDeveloper = true

@@ -13,8 +13,27 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         LibraryStore.init(this)
+        com.neta.player.data.UiPrefs.init(this)
         setContent {
-            NetaTheme {
+            val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
+            val dark = when (com.neta.player.data.UiPrefs.theme) {
+                1 -> false
+                2 -> true
+                else -> systemDark
+            }
+            // Ikon bar status/navigasi mengikuti tema yang dipilih, bukan tema sistem.
+            androidx.compose.runtime.DisposableEffect(dark) {
+                this@MainActivity.enableEdgeToEdge(
+                    statusBarStyle = androidx.activity.SystemBarStyle.auto(
+                        android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT
+                    ) { _ -> dark },
+                    navigationBarStyle = androidx.activity.SystemBarStyle.auto(
+                        android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT
+                    ) { _ -> dark }
+                )
+                onDispose { }
+            }
+            NetaTheme(darkTheme = dark) {
                 NetaApp()
             }
         }
