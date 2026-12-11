@@ -214,8 +214,12 @@ object NetaPlayer {
         appContext = context.applicationContext
         if (current?.videoId != track.videoId) {
             radioJob?.cancel()
-            queue = queue.take(currentIndex() + 1).filter { it.videoId != track.videoId } + track
-            autoIds = autoIds - track.videoId
+            // Lagu dari luar antrean/radio: riwayat sebelumnya dibuang, mulai antrean baru.
+            // Lagu yang memang ada di antrean: antrean dipertahankan, cukup loncat ke sana.
+            if (queue.none { it.videoId == track.videoId }) {
+                queue = listOf(track)
+                autoIds = emptySet()
+            }
         }
         play(context, track)
     }

@@ -525,7 +525,6 @@ private fun QueueSheet(onDismiss: () -> Unit) {
             items(upNext, key = { it.videoId }) { entry ->
                 QueueRow(entry, soft) {
                     NetaPlayer.play(context, entry)
-                    onDismiss()
                 }
             }
             if (autoList.isNotEmpty()) {
@@ -547,7 +546,6 @@ private fun QueueSheet(onDismiss: () -> Unit) {
                 items(autoList, key = { it.videoId }) { entry ->
                     QueueRow(entry, soft) {
                         NetaPlayer.play(context, entry)
-                        onDismiss()
                     }
                 }
             }
