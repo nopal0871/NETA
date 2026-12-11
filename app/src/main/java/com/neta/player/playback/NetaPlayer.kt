@@ -69,6 +69,77 @@ object NetaPlayer {
     private var autoIds by mutableStateOf(emptySet<String>())
     val upNext: List<Track> get() = upcoming.filter { it.videoId !in autoIds }
     val autoPlay: List<Track> get() = upcoming.filter { it.videoId in autoIds }
+
+    // ---- Mode pemutaran ----
+    var autoplayOn by mutableStateOf(true)
+        private set
+    var shuffle by mutableStateOf(false)
+        private set
+    // 0 = mati, 1 = ulang semua, 2 = ulang satu lagu
+    var repeatMode by mutableStateOf(0)
+        private set
+    private var originalTail: List<String>? = null
+
+    // Ubah antrean; bila lagu berikutnya ikut berubah, buang yang sudah disiapkan lalu siapkan ulang.
+    private fun mutateQueue(change: () -> Unit) {
+        val before = queue.getOrNull(currentIndex() + 1)?.videoId
+        change()
+        val after = queue.getOrNull(currentIndex() + 1)?.videoId
+        if (before != after) {
+            clearPrepared()
+            prepareNext()
+        }
+    }
+
+    fun toggleAutoplay() {
+        autoplayOn = !autoplayOn
+        if (autoplayOn) {
+            refill()
+        } else {
+            radioJob?.cancel()
+            mutateQueue {
+                val cur = currentIndex()
+                queue = queue.filterIndexed { i, t -> i <= cur || t.videoId !in autoIds }
+            }
+        }
+    }
+
+    fun toggleShuffle() {
+        shuffle = !shuffle
+        mutateQueue {
+            val cur = currentIndex()
+            if (cur >= 0) {
+                val head = queue.take(cur + 1)
+                val tail = queue.drop(cur + 1)
+                if (shuffle) {
+                    originalTail = tail.map { it.videoId }
+                    val mine = tail.filter { it.videoId !in autoIds }.shuffled()
+                    val auto = tail.filter { it.videoId in autoIds }.shuffled()
+                    queue = head + mine + auto
+                } else {
+                    val order = originalTail
+                    if (order != null) {
+                        val rank = order.withIndex().associate { it.value to it.index }
+                        queue = head + tail.sortedBy { rank[it.videoId] ?: Int.MAX_VALUE }
+                    }
+                    originalTail = null
+                }
+            }
+        }
+    }
+
+    fun cycleRepeat() {
+        repeatMode = (repeatMode + 1) % 3
+        player?.repeatMode = if (repeatMode == 2) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+        if (repeatMode == 2) clearPrepared() else prepareNext()
+    }
+
+    // Hanya lagu yang belum diputar yang bisa dihapus.
+    fun removeFromQueue(videoId: String) {
+        val idx = queue.indexOfFirst { it.videoId == videoId }
+        if (idx <= currentIndex()) return
+        mutateQueue { queue = queue.filter { it.videoId != videoId } }
+    }
     private var radioJob: Job? = null
     private var prefetchJob: Job? = null
     private var prefetchingId: String? = null
@@ -199,6 +270,11 @@ object NetaPlayer {
         appContext = context.applicationContext
         radioJob?.cancel()
         queue = tracks.drop(start)
+        originalTail = null
+        if (shuffle) {
+            originalTail = queue.drop(1).map { it.videoId }
+            queue = queue.take(1) + queue.drop(1).shuffled()
+        }
         autoIds = emptySet()
         play(context, first)
     }
@@ -236,7 +312,12 @@ object NetaPlayer {
             exo.play()
             return
         }
-        if (target != null) play(context, target) else if (delta > 0) refill(advance = true)
+        if (target != null) {
+            play(context, target)
+        } else if (delta > 0) {
+            if (repeatMode == 1) queue.firstOrNull()?.let { play(context, it) }
+            else if (autoplayOn) refill(advance = true)
+        }
     }
 
     private fun mediaSource(track: Track, stream: ExtractedStream): MediaSource =
@@ -246,7 +327,7 @@ object NetaPlayer {
     // Ambil stream lagu berikutnya selagi lagu sekarang masih diputar.
     private fun prepareNext() {
         val exo = player ?: return
-        if (loading || error != null || preparedId != null) return
+        if (loading || error != null || preparedId != null || repeatMode == 2) return
         val seed = current ?: return
         val target = queue.getOrNull(currentIndex() + 1) ?: return
         if (prefetchJob?.isActive == true && prefetchingId == target.videoId) return
@@ -289,6 +370,7 @@ object NetaPlayer {
     }
 
     private fun refill(advance: Boolean = false) {
+        if (!autoplayOn) return
         val seed = current ?: return
         radioJob?.cancel()
         radioJob = scope.launch {

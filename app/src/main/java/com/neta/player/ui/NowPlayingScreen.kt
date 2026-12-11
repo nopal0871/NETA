@@ -508,22 +508,29 @@ private fun QueueSheet(onDismiss: () -> Unit) {
                 Text("Now playing", style = MaterialTheme.typography.labelMedium, color = soft)
             }
         }
-        Text(
-            "Queue", Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
-            style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold
-        )
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                "Queue", Modifier.weight(1f),
+                style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold
+            )
+            ModePill(NetaPlayer.shuffle, NetaPlayer.repeatMode, NetaPlayer.autoplayOn)
+        }
         LazyColumn(Modifier.fillMaxHeight(0.8f)) {
             if (upNext.isEmpty()) {
                 item(key = "queue-empty") {
                     Text(
-                        if (autoList.isEmpty()) "Queue is being prepared"
-                        else "Nothing queued, AutoPlay continues below",
+                        if (autoList.isEmpty()) {
+                            if (NetaPlayer.autoplayOn) "Queue is being prepared" else "Queue is empty"
+                        } else "Nothing queued, AutoPlay continues below",
                         Modifier.padding(horizontal = 20.dp, vertical = 12.dp), color = soft
                     )
                 }
             }
             items(upNext, key = { it.videoId }) { entry ->
-                QueueRow(entry, soft) {
+                QueueRow(entry, soft, { NetaPlayer.removeFromQueue(entry.videoId) }) {
                     NetaPlayer.play(context, entry)
                 }
             }
@@ -544,7 +551,7 @@ private fun QueueSheet(onDismiss: () -> Unit) {
                     }
                 }
                 items(autoList, key = { it.videoId }) { entry ->
-                    QueueRow(entry, soft) {
+                    QueueRow(entry, soft, { NetaPlayer.removeFromQueue(entry.videoId) }) {
                         NetaPlayer.play(context, entry)
                     }
                 }
@@ -555,9 +562,14 @@ private fun QueueSheet(onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun QueueRow(track: com.neta.player.data.Track, soft: Color, onClick: () -> Unit) {
+private fun QueueRow(
+    track: com.neta.player.data.Track,
+    soft: Color,
+    onRemove: () -> Unit,
+    onClick: () -> Unit
+) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 20.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         TrackCover(track.thumbnailUrl, 52.dp, 10.dp)
@@ -567,6 +579,46 @@ private fun QueueRow(track: com.neta.player.data.Track, soft: Color, onClick: ()
             Text(
                 track.artist, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodySmall, color = soft
+            )
+        }
+        Text(
+            "✕", color = soft,
+            modifier = Modifier.clickable(onClick = onRemove).padding(horizontal = 20.dp, vertical = 8.dp)
+        )
+    }
+}
+
+// Pil tiga tombol: shuffle, repeat (mati / semua / satu lagu), AutoPlay.
+@Composable
+private fun ModePill(shuffle: Boolean, repeat: Int, autoplay: Boolean) {
+    Row(
+        Modifier
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(22.dp))
+            .background(Color.White.copy(alpha = 0.12f))
+            .padding(3.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        ModeButton("⇄", null, shuffle) { NetaPlayer.toggleShuffle() }
+        ModeButton("↻", if (repeat == 2) "1" else null, repeat != 0) { NetaPlayer.cycleRepeat() }
+        ModeButton("∞", null, autoplay) { NetaPlayer.toggleAutoplay() }
+    }
+}
+
+@Composable
+private fun ModeButton(glyph: String, badge: String?, on: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .size(width = 52.dp, height = 40.dp)
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(19.dp))
+            .background(if (on) Color.White.copy(alpha = 0.3f) else Color.Transparent)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(glyph, fontSize = 20.sp, color = if (on) Color.White else Color.White.copy(alpha = 0.6f))
+        if (badge != null) {
+            Text(
+                badge, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = 8.dp)
             )
         }
     }
