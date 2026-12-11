@@ -64,6 +64,11 @@ object NetaPlayer {
 
     val items: List<Track> get() = queue
     val index: Int get() = currentIndex()
+
+    // Lagu yang ditambahkan otomatis oleh radio (bagian AutoPlay).
+    private var autoIds by mutableStateOf(emptySet<String>())
+    val upNext: List<Track> get() = upcoming.filter { it.videoId !in autoIds }
+    val autoPlay: List<Track> get() = upcoming.filter { it.videoId in autoIds }
     private var radioJob: Job? = null
     private var prefetchJob: Job? = null
     private var prefetchingId: String? = null
@@ -194,6 +199,7 @@ object NetaPlayer {
         appContext = context.applicationContext
         radioJob?.cancel()
         queue = tracks
+        autoIds = emptySet()
         play(context, first)
     }
 
@@ -209,6 +215,7 @@ object NetaPlayer {
         if (current?.videoId != track.videoId) {
             radioJob?.cancel()
             queue = queue.take(currentIndex() + 1).filter { it.videoId != track.videoId } + track
+            autoIds = autoIds - track.videoId
         }
         play(context, track)
     }
@@ -293,7 +300,9 @@ object NetaPlayer {
             }
             val ids = queue.map { it.videoId }.toHashSet()
             val titles = queue.map { titleKey(it) }.toHashSet()
-            queue = queue + more.filter { ids.add(it.videoId) && titles.add(titleKey(it)) }
+            val added = more.filter { ids.add(it.videoId) && titles.add(titleKey(it)) }
+            autoIds = autoIds + added.map { it.videoId }
+            queue = queue + added
             if (advance && current?.videoId == seed.videoId) {
                 val context = appContext
                 val target = queue.getOrNull(currentIndex() + 1)

@@ -1,4 +1,15 @@
 package com.neta.player.ui
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.style.TextOverflow
 
 import android.content.Context
 import android.content.Intent
@@ -457,30 +468,110 @@ fun NowPlayingScreen(onClose: () -> Unit) {
 @Composable
 private fun QueueSheet(onDismiss: () -> Unit) {
     val context = LocalContext.current
-    val tracks = NetaPlayer.upcoming
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Text(
-            "Up next", Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-            style = MaterialTheme.typography.titleLarge
-        )
-        if (tracks.isEmpty()) Text("Antrean sedang disiapkan", Modifier.padding(20.dp))
-        LazyColumn(Modifier.fillMaxHeight(0.7f)) {
-            items(tracks, key = { it.videoId }) { item ->
-                Column(
-                    Modifier.fillMaxWidth()
-                        .clickable {
-                            NetaPlayer.play(context, item)
-                            onDismiss()
-                        }
-                        .padding(horizontal = 20.dp, vertical = 10.dp)
-                ) {
-                    Text(item.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    val current = NetaPlayer.current
+    val upNext = NetaPlayer.upNext
+    val autoList = NetaPlayer.autoPlay
+    val soft = Color.White.copy(alpha = 0.65f)
+
+    // Nuansa: warna dominan cover lagu yang sedang diputar.
+    val tint by androidx.compose.runtime.produceState<Color?>(null, current?.thumbnailUrl) {
+        value = current?.thumbnailUrl?.let { coverTint(it) }
+    }
+    val base = Color(0xFF16141A)
+    val container by androidx.compose.animation.animateColorAsState(
+        tint?.let { androidx.compose.ui.graphics.lerp(base, it, 0.45f) } ?: base,
+        androidx.compose.animation.core.tween(600),
+        label = "queueTint"
+    )
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = container,
+        contentColor = Color.White
+    ) {
+        if (current != null) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TrackCover(current.thumbnailUrl, 56.dp, 12.dp)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
                     Text(
-                        item.artist, maxLines = 1, style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        current.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        current.artist, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodyMedium, color = soft
+                    )
+                }
+                Text("Now playing", style = MaterialTheme.typography.labelMedium, color = soft)
+            }
+        }
+        Text(
+            "Queue", Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+            style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold
+        )
+        LazyColumn(Modifier.fillMaxHeight(0.8f)) {
+            if (upNext.isEmpty()) {
+                item(key = "queue-empty") {
+                    Text(
+                        if (autoList.isEmpty()) "Queue is being prepared"
+                        else "Nothing queued, AutoPlay continues below",
+                        Modifier.padding(horizontal = 20.dp, vertical = 12.dp), color = soft
                     )
                 }
             }
+            items(upNext, key = { it.videoId }) { entry ->
+                QueueRow(entry, soft) {
+                    NetaPlayer.play(context, entry)
+                    onDismiss()
+                }
+            }
+            if (autoList.isNotEmpty()) {
+                item(key = "autoplay-header") {
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("∞", fontSize = 26.sp, modifier = Modifier.width(44.dp))
+                        Column {
+                            Text("AutoPlay", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "Similar music, picked to play next",
+                                style = MaterialTheme.typography.bodySmall, color = soft
+                            )
+                        }
+                    }
+                }
+                items(autoList, key = { it.videoId }) { entry ->
+                    QueueRow(entry, soft) {
+                        NetaPlayer.play(context, entry)
+                        onDismiss()
+                    }
+                }
+            }
+            item(key = "queue-end") { Spacer(Modifier.height(32.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun QueueRow(track: com.neta.player.data.Track, soft: Color, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        TrackCover(track.thumbnailUrl, 52.dp, 10.dp)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                track.artist, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodySmall, color = soft
+            )
         }
     }
 }
