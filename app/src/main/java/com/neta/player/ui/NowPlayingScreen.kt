@@ -530,7 +530,11 @@ private fun QueueSheet(onDismiss: () -> Unit) {
                 }
             }
             items(upNext, key = { it.videoId }) { entry ->
-                QueueRow(entry, soft, { NetaPlayer.removeFromQueue(entry.videoId) }) {
+                QueueRow(
+                    entry, soft, container, "Play next",
+                    onRemove = { NetaPlayer.removeFromQueue(entry.videoId) },
+                    onAdd = { NetaPlayer.playNext(entry.videoId) }
+                ) {
                     NetaPlayer.play(context, entry)
                 }
             }
@@ -551,7 +555,11 @@ private fun QueueSheet(onDismiss: () -> Unit) {
                     }
                 }
                 items(autoList, key = { it.videoId }) { entry ->
-                    QueueRow(entry, soft, { NetaPlayer.removeFromQueue(entry.videoId) }) {
+                    QueueRow(
+                        entry, soft, container, "Add to queue",
+                        onRemove = { NetaPlayer.removeFromQueue(entry.videoId) },
+                        onAdd = { NetaPlayer.addToQueue(entry.videoId) }
+                    ) {
                         NetaPlayer.play(context, entry)
                     }
                 }
@@ -561,30 +569,67 @@ private fun QueueSheet(onDismiss: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun QueueRow(
     track: com.neta.player.data.Track,
     soft: Color,
+    surface: Color,
+    addLabel: String,
     onRemove: () -> Unit,
+    onAdd: () -> Unit,
     onClick: () -> Unit
 ) {
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 20.dp, top = 8.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        TrackCover(track.thumbnailUrl, 52.dp, 10.dp)
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                track.artist, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodySmall, color = soft
-            )
+    val removeNow by androidx.compose.runtime.rememberUpdatedState(onRemove)
+    val addNow by androidx.compose.runtime.rememberUpdatedState(onAdd)
+    val state = androidx.compose.material3.rememberSwipeToDismissBoxState(
+        confirmValueChange = { value ->
+            when (value) {
+                androidx.compose.material3.SwipeToDismissBoxValue.EndToStart -> removeNow()
+                androidx.compose.material3.SwipeToDismissBoxValue.StartToEnd -> addNow()
+                else -> {}
+            }
+            false // baris kembali ke tempat; daftar sendiri yang berubah
         }
-        Text(
-            "✕", color = soft,
-            modifier = Modifier.clickable(onClick = onRemove).padding(horizontal = 20.dp, vertical = 8.dp)
-        )
+    )
+    androidx.compose.material3.SwipeToDismissBox(
+        state = state,
+        backgroundContent = {
+            val direction = state.dismissDirection
+            val add = direction == androidx.compose.material3.SwipeToDismissBoxValue.StartToEnd
+            val remove = direction == androidx.compose.material3.SwipeToDismissBoxValue.EndToStart
+            Box(
+                Modifier.fillMaxSize()
+                    .background(
+                        when {
+                            add -> Color(0xFF2E7D32)
+                            remove -> Color(0xFFC62828)
+                            else -> Color.Transparent
+                        }
+                    )
+                    .padding(horizontal = 24.dp),
+                contentAlignment = if (add) Alignment.CenterStart else Alignment.CenterEnd
+            ) {
+                if (add) Text(addLabel, fontWeight = FontWeight.Bold)
+                if (remove) Text("Remove", fontWeight = FontWeight.Bold)
+            }
+        }
+    ) {
+        Row(
+            Modifier.fillMaxWidth().background(surface).clickable(onClick = onClick)
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TrackCover(track.thumbnailUrl, 52.dp, 10.dp)
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    track.artist, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodySmall, color = soft
+                )
+            }
+        }
     }
 }
 

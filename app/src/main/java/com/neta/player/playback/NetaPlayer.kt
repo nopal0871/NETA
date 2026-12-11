@@ -134,6 +134,35 @@ object NetaPlayer {
         if (repeatMode == 2) clearPrepared() else prepareNext()
     }
 
+    // Lagu AutoPlay dijadikan bagian antrean pengguna (setelah lagu antrean pengguna yang terakhir).
+    fun addToQueue(videoId: String) {
+        val idx = queue.indexOfFirst { it.videoId == videoId }
+        if (idx <= currentIndex()) return
+        mutateQueue {
+            val track = queue[idx]
+            val rest = queue.filterIndexed { i, _ -> i != idx }
+            var insertAt = currentIndex() + 1
+            for (i in currentIndex() + 1 until rest.size) {
+                if (rest[i].videoId !in autoIds) insertAt = i + 1
+            }
+            queue = rest.take(insertAt) + track + rest.drop(insertAt)
+            autoIds = autoIds - videoId
+        }
+    }
+
+    // Pindahkan lagu ke urutan paling depan (diputar setelah lagu sekarang).
+    fun playNext(videoId: String) {
+        val idx = queue.indexOfFirst { it.videoId == videoId }
+        if (idx <= currentIndex()) return
+        mutateQueue {
+            val track = queue[idx]
+            val rest = queue.filterIndexed { i, _ -> i != idx }
+            val at = currentIndex() + 1
+            queue = rest.take(at) + track + rest.drop(at)
+            autoIds = autoIds - videoId
+        }
+    }
+
     // Hanya lagu yang belum diputar yang bisa dihapus.
     fun removeFromQueue(videoId: String) {
         val idx = queue.indexOfFirst { it.videoId == videoId }
