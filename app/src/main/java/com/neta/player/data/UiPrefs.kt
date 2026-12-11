@@ -7,14 +7,24 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
 // Pengaturan tampilan. theme: 0 = ikuti sistem, 1 = terang, 2 = gelap.
+// Blur dalam dp (0 = tanpa blur); dim = kepekatan lapisan di bawah bar (0f..1f).
 object UiPrefs {
+    const val NAV_BLUR = 12f
+    const val NAV_DIM = 0.7f
+    const val MINI_BLUR = 16f
+    const val MINI_DIM = 0.82f
+
     private var prefs: SharedPreferences? = null
 
     var theme by mutableStateOf(0)
         private set
-    var navBlur by mutableStateOf(true)
+    var navBlur by mutableStateOf(NAV_BLUR)
         private set
-    var miniBlur by mutableStateOf(true)
+    var navDim by mutableStateOf(NAV_DIM)
+        private set
+    var miniBlur by mutableStateOf(MINI_BLUR)
+        private set
+    var miniDim by mutableStateOf(MINI_DIM)
         private set
 
     fun init(context: Context) {
@@ -22,8 +32,10 @@ object UiPrefs {
         val p = context.applicationContext.getSharedPreferences("ui", Context.MODE_PRIVATE)
         prefs = p
         theme = p.getInt("theme", 0)
-        navBlur = p.getBoolean("navBlur", true)
-        miniBlur = p.getBoolean("miniBlur", true)
+        navBlur = p.getFloat("navBlurDp", NAV_BLUR)
+        navDim = p.getFloat("navDim", NAV_DIM)
+        miniBlur = p.getFloat("miniBlurDp", MINI_BLUR)
+        miniDim = p.getFloat("miniDim", MINI_DIM)
     }
 
     fun chooseTheme(value: Int) {
@@ -31,14 +43,31 @@ object UiPrefs {
         prefs?.edit()?.putInt("theme", value)?.apply()
     }
 
-    fun chooseNavBlur(value: Boolean) {
+    fun chooseNavBlur(value: Float) {
         navBlur = value
-        prefs?.edit()?.putBoolean("navBlur", value)?.apply()
+        prefs?.edit()?.putFloat("navBlurDp", value)?.apply()
     }
 
-    fun chooseMiniBlur(value: Boolean) {
+    fun chooseNavDim(value: Float) {
+        navDim = value
+        prefs?.edit()?.putFloat("navDim", value)?.apply()
+    }
+
+    fun chooseMiniBlur(value: Float) {
         miniBlur = value
-        prefs?.edit()?.putBoolean("miniBlur", value)?.apply()
+        prefs?.edit()?.putFloat("miniBlurDp", value)?.apply()
+    }
+
+    fun chooseMiniDim(value: Float) {
+        miniDim = value
+        prefs?.edit()?.putFloat("miniDim", value)?.apply()
+    }
+
+    fun resetBars() {
+        chooseNavBlur(NAV_BLUR)
+        chooseNavDim(NAV_DIM)
+        chooseMiniBlur(MINI_BLUR)
+        chooseMiniDim(MINI_DIM)
     }
 
     fun summary(): String {
@@ -47,6 +76,6 @@ object UiPrefs {
             2 -> "Dark"
             else -> "System theme"
         }
-        return t + " · " + (if (navBlur) "Blur" else "Transparent") + " bars"
+        return t + " · glass bars adjustable"
     }
 }

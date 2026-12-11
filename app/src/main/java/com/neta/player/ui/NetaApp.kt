@@ -49,7 +49,8 @@ private fun GlassCircle(
     onClick: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
-    val blurOn = com.neta.player.data.UiPrefs.navBlur
+    val blurDp = com.neta.player.data.UiPrefs.navBlur
+    val dim = com.neta.player.data.UiPrefs.navDim
     Box(
         modifier = Modifier
             .size(56.dp)
@@ -57,14 +58,14 @@ private fun GlassCircle(
                 backdrop = backdrop,
                 shape = { androidx.compose.foundation.shape.CircleShape },
                 effects = {
-                    if (blurOn) {
+                    if (blurDp > 0f) {
                         vibrancy()
-                        blur(16.dp.toPx())
+                        blur(blurDp.dp.toPx())
                     }
                     lens(16.dp.toPx(), 32.dp.toPx())
                 },
                 onDrawSurface = {
-                    drawRect(colors.surface.copy(alpha = if (blurOn) 0.82f else 0.22f))
+                    drawRect(colors.surface.copy(alpha = dim))
                 }
             )
             .clip(androidx.compose.foundation.shape.CircleShape)
@@ -85,6 +86,7 @@ fun NetaApp() {
     val backdrop = rememberLayerBackdrop()
     val barShape = RoundedCornerShape(36.dp)
     val navBlur = com.neta.player.data.UiPrefs.navBlur
+    val navDim = com.neta.player.data.UiPrefs.navDim
 
     // Gulir ke bawah: bar mengecil. Gulir ke atas: kembali normal.
     val compact = remember { mutableStateOf(false) }
@@ -152,14 +154,14 @@ fun NetaApp() {
                             backdrop = backdrop,
                             shape = { barShape },
                             effects = {
-                                if (navBlur) {
+                                if (navBlur > 0f) {
                                     vibrancy()
-                                    blur(12.dp.toPx())
+                                    blur(navBlur.dp.toPx())
                                 }
                                 lens(16.dp.toPx(), 32.dp.toPx())
                             },
                             onDrawSurface = {
-                                drawRect(colors.surface.copy(alpha = if (navBlur) 0.7f else 0.22f))
+                                drawRect(colors.surface.copy(alpha = navDim))
                             }
                         )
                         .padding(6.dp)

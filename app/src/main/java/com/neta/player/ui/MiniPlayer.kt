@@ -35,7 +35,8 @@ fun MiniPlayer(backdrop: Backdrop, onOpen: () -> Unit, modifier: Modifier = Modi
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(28.dp)
-    val blurOn = com.neta.player.data.UiPrefs.miniBlur
+    val blurDp = com.neta.player.data.UiPrefs.miniBlur
+    val dim = com.neta.player.data.UiPrefs.miniDim
 
     Row(
         modifier = modifier
@@ -44,14 +45,14 @@ fun MiniPlayer(backdrop: Backdrop, onOpen: () -> Unit, modifier: Modifier = Modi
                 backdrop = backdrop,
                 shape = { shape },
                 effects = {
-                    if (blurOn) {
+                    if (blurDp > 0f) {
                         vibrancy()
-                        blur(16.dp.toPx())
+                        blur(blurDp.dp.toPx())
                     }
                     lens(16.dp.toPx(), 32.dp.toPx())
                 },
                 onDrawSurface = {
-                    drawRect(colors.surface.copy(alpha = if (blurOn) 0.82f else 0.22f))
+                    drawRect(colors.surface.copy(alpha = dim))
                 }
             )
             .clip(shape)

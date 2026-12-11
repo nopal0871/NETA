@@ -15,7 +15,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,7 +36,7 @@ fun SettingsScreen(onBack: () -> Unit) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "\u2190",
+                "←",
                 style = MaterialTheme.typography.headlineMedium,
                 color = MaterialTheme.colorScheme.onBackground,
                 modifier = Modifier.clickable(onClick = onBack).padding(end = 16.dp)
@@ -51,14 +53,32 @@ fun SettingsScreen(onBack: () -> Unit) {
             Option("Light", UiPrefs.theme == 1) { UiPrefs.chooseTheme(1) }
             Option("Dark", UiPrefs.theme == 2) { UiPrefs.chooseTheme(2) }
         }
+
         Group("Navigation bar") {
-            Option("Blur", UiPrefs.navBlur) { UiPrefs.chooseNavBlur(true) }
-            Option("Transparent", !UiPrefs.navBlur) { UiPrefs.chooseNavBlur(false) }
+            SliderRow("Blur", UiPrefs.navBlur, 0f..30f, "${UiPrefs.navBlur.toInt()} dp") {
+                UiPrefs.chooseNavBlur(it)
+            }
+            SliderRow("Darkness", UiPrefs.navDim, 0f..1f, "${(UiPrefs.navDim * 100).toInt()}%") {
+                UiPrefs.chooseNavDim(it)
+            }
         }
+
         Group("Mini player") {
-            Option("Blur", UiPrefs.miniBlur) { UiPrefs.chooseMiniBlur(true) }
-            Option("Transparent", !UiPrefs.miniBlur) { UiPrefs.chooseMiniBlur(false) }
+            SliderRow("Blur", UiPrefs.miniBlur, 0f..30f, "${UiPrefs.miniBlur.toInt()} dp") {
+                UiPrefs.chooseMiniBlur(it)
+            }
+            SliderRow("Darkness", UiPrefs.miniDim, 0f..1f, "${(UiPrefs.miniDim * 100).toInt()}%") {
+                UiPrefs.chooseMiniDim(it)
+            }
         }
+
+        Text(
+            "Blur 0 and Darkness 0% make a bar fully clear. The bars below update as you drag.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 4.dp)
+        )
+        TextButton(onClick = { UiPrefs.resetBars() }) { Text("Reset bars to default") }
         Spacer(Modifier.height(200.dp))
     }
 }
@@ -88,5 +108,26 @@ private fun Option(label: String, selected: Boolean, onClick: () -> Unit) {
     ) {
         Text(label, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface)
         RadioButton(selected = selected, onClick = null)
+    }
+}
+
+@Composable
+private fun SliderRow(
+    label: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    valueText: String,
+    onChange: (Float) -> Unit
+) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(label, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface)
+            Text(
+                valueText,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Slider(value = value, onValueChange = onChange, valueRange = range)
     }
 }
