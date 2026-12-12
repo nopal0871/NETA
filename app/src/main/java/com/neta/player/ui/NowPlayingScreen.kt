@@ -1,4 +1,5 @@
 package com.neta.player.ui
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
@@ -577,7 +578,7 @@ private fun QueueSheet(onDismiss: () -> Unit) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun QueueRow(
     track: com.neta.player.data.Track,
@@ -630,7 +631,8 @@ private fun QueueRow(
         }
     ) {
         Row(
-            Modifier.fillMaxWidth().background(surface).clickable(onClick = onClick)
+            Modifier.fillMaxWidth().background(surface)
+                .combinedClickable(onClick = onClick, onLongClick = { TrackMenu.show(track) })
                 .padding(horizontal = 20.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -643,6 +645,11 @@ private fun QueueRow(
                     style = MaterialTheme.typography.bodySmall, color = soft
                 )
             }
+            Text(
+                "⋮", color = soft, style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.clickable { TrackMenu.show(track) }
+                    .padding(start = 8.dp, top = 8.dp, bottom = 8.dp)
+            )
         }
     }
 }

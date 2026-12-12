@@ -223,6 +223,7 @@ fun NetaApp() {
             if (showPlayer && NetaPlayer.current != null) {
                 NowPlayingScreen(onClose = { showPlayer = false })
             }
+            TrackMenuHost()
         }
     }
 }

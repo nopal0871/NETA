@@ -1,3 +1,4 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 package com.neta.player.ui
 
 import android.graphics.Bitmap
@@ -8,6 +9,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -191,7 +193,7 @@ private fun GridShelf(title: String?, tracks: List<Track>, onPlay: (Int) -> Unit
 
 @Composable
 private fun Tile(track: Track, size: Dp, px: Int, radius: Dp, onClick: () -> Unit) {
-    Column(Modifier.width(size).clickable(onClick = onClick)) {
+    Column(Modifier.width(size).combinedClickable(onClick = onClick, onLongClick = { TrackMenu.show(track) })) {
         Cover(track.thumbnailUrl, px, radius, Modifier.size(size))
         Text(
             track.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -222,7 +224,8 @@ private fun QuickPicks(title: String, tracks: List<Track>, onPlay: (Int) -> Unit
             itemsIndexed(tracks) { index, track ->
                 Row(
                     Modifier.width(290.dp).clip(RoundedCornerShape(12.dp))
-                        .clickable { onPlay(index) }.padding(vertical = 2.dp),
+                        .combinedClickable(onClick = { onPlay(index) }, onLongClick = { TrackMenu.show(track) })
+                        .padding(vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Cover(track.thumbnailUrl, 200, 10.dp, Modifier.size(56.dp))
@@ -238,6 +241,12 @@ private fun QuickPicks(title: String, tracks: List<Track>, onPlay: (Int) -> Unit
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                    Text(
+                        "⋮", color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.clickable { TrackMenu.show(track) }
+                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                    )
                 }
             }
         }
@@ -249,7 +258,8 @@ private fun QuickPicks(title: String, tracks: List<Track>, onPlay: (Int) -> Unit
 private fun Featured(track: Track, onPlay: () -> Unit) {
     Box(
         Modifier.padding(horizontal = 20.dp).fillMaxWidth().aspectRatio(1.6f)
-            .clip(RoundedCornerShape(26.dp)).clickable(onClick = onPlay)
+            .clip(RoundedCornerShape(26.dp))
+            .combinedClickable(onClick = onPlay, onLongClick = { TrackMenu.show(track) })
     ) {
         Cover(track.thumbnailUrl, 544, 0.dp, Modifier.fillMaxSize())
         Box(

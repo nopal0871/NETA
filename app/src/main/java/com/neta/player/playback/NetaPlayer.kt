@@ -142,6 +142,27 @@ object NetaPlayer {
         if (repeatMode == 2) clearPrepared() else prepareNext()
     }
 
+    // Tambah lagu dari mana pun ke antrean: next = true -> diputar setelah lagu sekarang,
+    // false -> di akhir antrean pengguna (sebelum AutoPlay). False bila belum ada lagu yang diputar.
+    fun enqueue(track: Track, next: Boolean): Boolean {
+        val curId = current?.videoId ?: return false
+        if (track.videoId == curId) return true
+        removedIds = removedIds - track.videoId
+        mutateQueue {
+            val base = queue.filter { it.videoId != track.videoId }
+            val curIdx = base.indexOfFirst { it.videoId == curId }
+            var at = curIdx + 1
+            if (!next) {
+                for (i in curIdx + 1 until base.size) {
+                    if (base[i].videoId !in autoIds) at = i + 1
+                }
+            }
+            queue = base.take(at) + track + base.drop(at)
+            autoIds = autoIds - track.videoId
+        }
+        return true
+    }
+
     // Lagu AutoPlay dijadikan bagian antrean pengguna (setelah lagu antrean pengguna yang terakhir).
     fun addToQueue(videoId: String) {
         val idx = queue.indexOfFirst { it.videoId == videoId }
