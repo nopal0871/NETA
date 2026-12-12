@@ -658,7 +658,12 @@ object NetaPlayer {
             .createMediaSource(mediaItem(track, android.net.Uri.fromFile(file).toString()))
 
     // Unduh audio lagu ke file (dipanggil oleh Downloads).
-    internal suspend fun downloadTo(videoId: String, target: java.io.File, onProgress: (Float) -> Unit) =
+    internal suspend fun downloadTo(
+        videoId: String,
+        target: java.io.File,
+        cancelled: () -> Boolean = { false },
+        onProgress: (Float) -> Unit
+    ) =
         withContext(Dispatchers.IO) {
             val stream = resolve(videoId)
             val source = sourceFactory(stream).createDataSource()
@@ -670,6 +675,7 @@ object NetaPlayer {
                 var lastStep = -1
                 java.io.FileOutputStream(target).use { out ->
                     while (true) {
+                        if (cancelled()) throw java.io.IOException("cancelled")
                         val n = source.read(buffer, 0, buffer.size)
                         if (n == C.RESULT_END_OF_INPUT) break
                         out.write(buffer, 0, n)

@@ -203,7 +203,7 @@ fun TrackMenuHost(inSheet: Boolean = false) {
                     MenuRow(
                         "download",
                         if (saved) "Remove from downloads"
-                        else if (busy != null) "Downloading " + (busy * 100).toInt() + "%"
+                        else if (busy != null) "Downloading " + (busy * 100).toInt() + "% (tap to cancel)"
                         else "Save to downloads"
                     ) {
                         TrackMenu.hide()
@@ -213,6 +213,8 @@ fun TrackMenuHost(inSheet: Boolean = false) {
                         } else if (busy == null) {
                             dl.start(context, track)
                             toast(context, "Downloading...")
+                        } else {
+                            dl.cancel(track.videoId)
                         }
                     }
                     MenuRow("cache", "Remove from cache") { soon() }

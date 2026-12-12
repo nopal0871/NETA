@@ -38,6 +38,7 @@ object Downloads {
         appCtx = app
         val folder = File(app.filesDir, "downloads").also { it.mkdirs() }
         File(folder, "lyrics").mkdirs()
+        folder.listFiles()?.filter { it.name.endsWith(".part") }?.forEach { it.delete() }
         dir = folder
         val store = app.getSharedPreferences("downloads", Context.MODE_PRIVATE)
         prefs = store
@@ -91,10 +92,17 @@ object Downloads {
         if (isDownloaded(id) || progress.containsKey(id)) return
         val target = audioFile(id) ?: return
         progress[id] = 0f
+        try {
+            val app = context.applicationContext
+            androidx.core.content.ContextCompat.startForegroundService(
+                app, android.content.Intent(app, com.neta.player.playback.DownloadService::class.java)
+            )
+        } catch (_: Exception) {
+        }
         scope.launch {
             val part = File(target.path + ".part")
             try {
-                NetaPlayer.downloadTo(id, part) { progress[id] = it }
+                NetaPlayer.downloadTo(id, part, { id in cancelledIds }) { progress[id] = it }
                 if (!part.renameTo(target)) throw IOException("rename failed")
                 runCatching { LyricsRepo.load(track)?.let { saveLyrics(id, it) } }
                 track.thumbnailUrl?.let { u ->
@@ -106,11 +114,18 @@ object Downloads {
                 say("Saved: ${track.title}")
             } catch (_: Exception) {
                 part.delete()
-                say("Download failed")
+                say(if (id in cancelledIds) "Download canceled" else "Download failed")
             } finally {
                 progress.remove(id)
+                cancelledIds.remove(id)
             }
         }
+    }
+
+    private val cancelledIds = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+
+    fun cancel(id: String) {
+        if (progress.containsKey(id)) cancelledIds.add(id)
     }
 
     fun remove(id: String) {
