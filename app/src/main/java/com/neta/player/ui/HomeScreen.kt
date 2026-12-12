@@ -50,6 +50,24 @@ private object HomeState {
 
 private val covers = LruCache<String, ImageBitmap>(80)
 
+// Ukuran rak mengikuti pengaturan Appearance > Shelf size.
+private class ShelfDims(
+    val big: Dp,
+    val bigPx: Int,
+    val grid: Dp,
+    val gridPx: Int,
+    val quickCover: Dp,
+    val quickWidth: Dp,
+    val featured: Float
+)
+
+private val dims: ShelfDims
+    get() = when (com.neta.player.data.UiPrefs.shelfSize) {
+        0 -> ShelfDims(140.dp, 400, 100.dp, 260, 46.dp, 250.dp, 2.0f)
+        2 -> ShelfDims(250.dp, 700, 172.dp, 400, 64.dp, 330.dp, 1.3f)
+        else -> ShelfDims(200.dp, 544, 140.dp, 300, 56.dp, 290.dp, 1.6f)
+    }
+
 @Composable
 fun HomeScreen() {
     val context = LocalContext.current
@@ -166,7 +184,7 @@ private fun BigShelf(title: String, tracks: List<Track>, onPlay: (Int) -> Unit) 
             contentPadding = PaddingValues(horizontal = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            itemsIndexed(tracks) { index, track -> Tile(track, 200.dp, 544, 22.dp) { onPlay(index) } }
+            itemsIndexed(tracks) { index, track -> Tile(track, dims.big, dims.bigPx, 22.dp) { onPlay(index) } }
         }
     }
 }
@@ -181,12 +199,12 @@ private fun GridShelf(title: String?, tracks: List<Track>, onPlay: (Int) -> Unit
         }
         LazyHorizontalGrid(
             rows = GridCells.Fixed(2),
-            modifier = Modifier.fillMaxWidth().height(410.dp),
+            modifier = Modifier.fillMaxWidth().height((dims.grid + 56.dp) * 2 + 22.dp),
             contentPadding = PaddingValues(horizontal = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            itemsIndexed(tracks) { index, track -> Tile(track, 140.dp, 300, 16.dp) { onPlay(index) } }
+            itemsIndexed(tracks) { index, track -> Tile(track, dims.grid, dims.gridPx, 16.dp) { onPlay(index) } }
         }
     }
 }
@@ -201,6 +219,7 @@ private fun Tile(track: Track, size: Dp, px: Int, radius: Dp, onClick: () -> Uni
         Text(
             track.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
             color = MaterialTheme.colorScheme.onBackground,
+            style = if (size < 120.dp) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyLarge,
             modifier = Modifier.padding(top = 8.dp)
         )
         Text(
@@ -219,19 +238,19 @@ private fun QuickPicks(title: String, tracks: List<Track>, onPlay: (Int) -> Unit
         Spacer(Modifier.height(8.dp))
         LazyHorizontalGrid(
             rows = GridCells.Fixed(3),
-            modifier = Modifier.fillMaxWidth().height(216.dp),
+            modifier = Modifier.fillMaxWidth().height((dims.quickCover + 4.dp) * 3 + 24.dp),
             contentPadding = PaddingValues(horizontal = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             itemsIndexed(tracks) { index, track ->
                 Row(
-                    Modifier.width(290.dp).menuHighlight(track, 12.dp).clip(RoundedCornerShape(12.dp))
+                    Modifier.width(dims.quickWidth).menuHighlight(track, 12.dp).clip(RoundedCornerShape(12.dp))
                         .combinedClickable(onClick = { onPlay(index) }, onLongClick = { TrackMenu.show(track) })
                         .padding(vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Cover(track.thumbnailUrl, 200, 10.dp, Modifier.size(56.dp))
+                    Cover(track.thumbnailUrl, 200, 10.dp, Modifier.size(dims.quickCover))
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
@@ -260,7 +279,7 @@ private fun QuickPicks(title: String, tracks: List<Track>, onPlay: (Int) -> Unit
 @Composable
 private fun Featured(track: Track, onPlay: () -> Unit) {
     Box(
-        Modifier.padding(horizontal = 20.dp).fillMaxWidth().aspectRatio(1.6f)
+        Modifier.padding(horizontal = 20.dp).fillMaxWidth().aspectRatio(dims.featured)
             .menuHighlight(track, 26.dp)
             .clip(RoundedCornerShape(26.dp))
             .combinedClickable(onClick = onPlay, onLongClick = { TrackMenu.show(track) })

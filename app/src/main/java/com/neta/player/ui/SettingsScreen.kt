@@ -54,6 +54,12 @@ fun SettingsScreen(onBack: () -> Unit) {
             Option("Dark", UiPrefs.theme == 2) { UiPrefs.chooseTheme(2) }
         }
 
+        Group("Shelf size") {
+            Option("Small (compact)", UiPrefs.shelfSize == 0) { UiPrefs.chooseShelfSize(0) }
+            Option("Medium", UiPrefs.shelfSize == 1) { UiPrefs.chooseShelfSize(1) }
+            Option("Large", UiPrefs.shelfSize == 2) { UiPrefs.chooseShelfSize(2) }
+        }
+
         Group("Navigation bar") {
             SliderRow("Blur", UiPrefs.navBlur, 0f..30f, "${UiPrefs.navBlur.toInt()} dp") {
                 UiPrefs.chooseNavBlur(it)

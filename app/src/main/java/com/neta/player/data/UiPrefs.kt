@@ -26,6 +26,9 @@ object UiPrefs {
         private set
     var miniDim by mutableStateOf(MINI_DIM)
         private set
+    // Ukuran rak Home: 0 = kecil, 1 = sedang, 2 = besar.
+    var shelfSize by mutableStateOf(1)
+        private set
 
     fun init(context: Context) {
         if (prefs != null) return
@@ -36,6 +39,7 @@ object UiPrefs {
         navDim = p.getFloat("navDim", NAV_DIM)
         miniBlur = p.getFloat("miniBlurDp", MINI_BLUR)
         miniDim = p.getFloat("miniDim", MINI_DIM)
+        shelfSize = p.getInt("shelfSize", 1)
     }
 
     fun chooseTheme(value: Int) {
@@ -61,6 +65,11 @@ object UiPrefs {
     fun chooseMiniDim(value: Float) {
         miniDim = value
         prefs?.edit()?.putFloat("miniDim", value)?.apply()
+    }
+
+    fun chooseShelfSize(value: Int) {
+        shelfSize = value
+        prefs?.edit()?.putInt("shelfSize", value)?.apply()
     }
 
     fun resetBars() {
