@@ -193,7 +193,10 @@ private fun GridShelf(title: String?, tracks: List<Track>, onPlay: (Int) -> Unit
 
 @Composable
 private fun Tile(track: Track, size: Dp, px: Int, radius: Dp, onClick: () -> Unit) {
-    Column(Modifier.width(size).combinedClickable(onClick = onClick, onLongClick = { TrackMenu.show(track) })) {
+    Column(
+        Modifier.width(size).menuHighlight(track, 18.dp)
+            .combinedClickable(onClick = onClick, onLongClick = { TrackMenu.show(track) })
+    ) {
         Cover(track.thumbnailUrl, px, radius, Modifier.size(size))
         Text(
             track.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -223,7 +226,7 @@ private fun QuickPicks(title: String, tracks: List<Track>, onPlay: (Int) -> Unit
         ) {
             itemsIndexed(tracks) { index, track ->
                 Row(
-                    Modifier.width(290.dp).clip(RoundedCornerShape(12.dp))
+                    Modifier.width(290.dp).menuHighlight(track, 12.dp).clip(RoundedCornerShape(12.dp))
                         .combinedClickable(onClick = { onPlay(index) }, onLongClick = { TrackMenu.show(track) })
                         .padding(vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -258,6 +261,7 @@ private fun QuickPicks(title: String, tracks: List<Track>, onPlay: (Int) -> Unit
 private fun Featured(track: Track, onPlay: () -> Unit) {
     Box(
         Modifier.padding(horizontal = 20.dp).fillMaxWidth().aspectRatio(1.6f)
+            .menuHighlight(track, 26.dp)
             .clip(RoundedCornerShape(26.dp))
             .combinedClickable(onClick = onPlay, onLongClick = { TrackMenu.show(track) })
     ) {

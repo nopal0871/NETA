@@ -639,7 +639,7 @@ private fun QueueRow(
         }
     ) {
         Row(
-            Modifier.fillMaxWidth().background(surface)
+            Modifier.fillMaxWidth().background(surface).menuHighlight(track, 12.dp)
                 .combinedClickable(onClick = onClick, onLongClick = { TrackMenu.show(track) })
                 .padding(horizontal = 20.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically

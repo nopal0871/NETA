@@ -21,6 +21,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.composed
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -188,6 +191,31 @@ fun TrackMenuHost(inSheet: Boolean = false) {
             }
         }
     }
+}
+
+private class BoundsHolder {
+    var rect: Rect = Rect.Zero
+}
+
+// Saat menu terbuka untuk lagu ini dan sentuhannya ada di dalam elemen ini: disorot dan sedikit membesar.
+fun Modifier.menuHighlight(track: Track, radius: Dp = 16.dp): Modifier = composed {
+    val holder = remember { BoundsHolder() }
+    val active = TrackMenu.target?.videoId == track.videoId && holder.rect.contains(TrackMenu.touch)
+    val scale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (active) 1.05f else 1f,
+        animationSpec = androidx.compose.animation.core.tween(180),
+        label = "menuScale"
+    )
+    this
+        .onGloballyPositioned { holder.rect = it.boundsInWindow() }
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+        .background(
+            if (active) Color.White.copy(alpha = 0.1f) else Color.Transparent,
+            RoundedCornerShape(radius)
+        )
 }
 
 // Menempel di bawah titik sentuhan; bila tidak muat, pindah ke atasnya. Tidak keluar dari layar.
