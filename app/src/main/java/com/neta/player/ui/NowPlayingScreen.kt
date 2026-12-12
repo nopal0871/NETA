@@ -593,7 +593,10 @@ private fun QueueSheet(onDismiss: () -> Unit) {
             item(key = "queue-end") { Spacer(Modifier.height(32.dp)) }
         }
         if (removed != null) {
-            UndoBar(Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp, vertical = 12.dp)) {
+            UndoBar(
+                removed.track.title,
+                Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp, vertical = 12.dp)
+            ) {
                 NetaPlayer.undoRemove()
             }
         }
@@ -602,15 +605,25 @@ private fun QueueSheet(onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun UndoBar(modifier: Modifier, onUndo: () -> Unit) {
+private fun UndoBar(title: String, modifier: Modifier, onUndo: () -> Unit) {
     Row(
         modifier.fillMaxWidth()
             .clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
             .background(Color(0xFF2E2B36))
-            .padding(start = 16.dp, end = 4.dp),
+            .padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text("Removed from queue", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        Column(Modifier.weight(1f)) {
+            Text(
+                "Removed from queue",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.6f)
+            )
+            Text(
+                title, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodyMedium
+            )
+        }
         androidx.compose.material3.TextButton(onClick = onUndo) {
             Text("UNDO", fontWeight = FontWeight.Bold)
         }
