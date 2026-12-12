@@ -71,6 +71,12 @@ object TrackMenu {
     @Volatile
     var touch: Offset = Offset.Zero
 
+    // Baris atau kartu yang ditekan (koordinat window); menu menempel di tepinya.
+    @Volatile
+    var anchor: Rect? = null
+
+    internal val registry = mutableListOf<BoundsHolder>()
+
     // Sheet antrean adalah jendela sendiri: menu harus digambar di dalamnya agar tidak tertutup.
     fun markSheet(open: Boolean) {
         sheetOpen = open
@@ -78,6 +84,7 @@ object TrackMenu {
 
     fun show(track: Track) {
         showInfo = false
+        anchor = registry.firstOrNull { it.videoId == track.videoId && it.rect.contains(touch) }?.rect
         target = track
     }
 
@@ -110,8 +117,9 @@ fun TrackMenuHost(inSheet: Boolean = false) {
 
     val margin = with(LocalDensity.current) { 16.dp.roundToPx() }
     val touch = remember(track.videoId) { TrackMenu.touch }
+    val anchor = remember(track.videoId) { TrackMenu.anchor }
     Popup(
-        popupPositionProvider = remember(touch, margin) { MenuPosition(touch, margin) },
+        popupPositionProvider = remember(touch, anchor, margin) { MenuPosition(touch, anchor, margin) },
         onDismissRequest = { TrackMenu.hide() },
         properties = PopupProperties(focusable = true)
     ) {
@@ -193,13 +201,17 @@ fun TrackMenuHost(inSheet: Boolean = false) {
     }
 }
 
-private class BoundsHolder {
+internal class BoundsHolder(val videoId: String) {
     var rect: Rect = Rect.Zero
 }
 
 // Saat menu terbuka untuk lagu ini dan sentuhannya ada di dalam elemen ini: disorot dan sedikit membesar.
 fun Modifier.menuHighlight(track: Track, radius: Dp = 16.dp): Modifier = composed {
-    val holder = remember { BoundsHolder() }
+    val holder = remember(track.videoId) { BoundsHolder(track.videoId) }
+    androidx.compose.runtime.DisposableEffect(holder) {
+        TrackMenu.registry.add(holder)
+        onDispose { TrackMenu.registry.remove(holder) }
+    }
     val active = TrackMenu.target?.videoId == track.videoId && holder.rect.contains(TrackMenu.touch)
     val scale by androidx.compose.animation.core.animateFloatAsState(
         targetValue = if (active) 1.05f else 1f,
@@ -219,20 +231,34 @@ fun Modifier.menuHighlight(track: Track, radius: Dp = 16.dp): Modifier = compose
 }
 
 // Menempel di bawah titik sentuhan; bila tidak muat, pindah ke atasnya. Tidak keluar dari layar.
-private class MenuPosition(val touch: Offset, val margin: Int) : PopupPositionProvider {
+private class MenuPosition(val touch: Offset, val anchor: Rect?, val margin: Int) : PopupPositionProvider {
     override fun calculatePosition(
         anchorBounds: IntRect,
         windowSize: IntSize,
         layoutDirection: LayoutDirection,
         popupContentSize: IntSize
     ): IntOffset {
-        val maxX = (windowSize.width - popupContentSize.width - margin).coerceAtLeast(margin)
-        val x = (touch.x - popupContentSize.width / 2f).toInt().coerceIn(margin, maxX)
-        var y = (touch.y + margin / 2).toInt()
-        if (y + popupContentSize.height > windowSize.height - margin) {
-            y = (touch.y - popupContentSize.height - margin / 2).toInt()
+        val w = popupContentSize.width
+        val h = popupContentSize.height
+        val gap = margin / 2
+        val maxX = (windowSize.width - w - margin).coerceAtLeast(margin)
+        val maxY = (windowSize.height - h - margin).coerceAtLeast(margin)
+        val x: Int
+        val below: Int
+        val above: Int
+        val a = anchor
+        if (a != null) {
+            // Rata kiri baris bila ditekan di separuh kiri layar, rata kanan bila di separuh kanan.
+            val alignRight = touch.x > windowSize.width / 2f
+            x = (if (alignRight) a.right - w else a.left).toInt().coerceIn(margin, maxX)
+            below = (a.bottom + gap).toInt()
+            above = (a.top - h - gap).toInt()
+        } else {
+            x = (touch.x - w / 2f).toInt().coerceIn(margin, maxX)
+            below = (touch.y + gap).toInt()
+            above = (touch.y - h - gap).toInt()
         }
-        val maxY = (windowSize.height - popupContentSize.height - margin).coerceAtLeast(margin)
+        val y = if (below + h > windowSize.height - margin) above else below
         return IntOffset(x, y.coerceIn(margin, maxY))
     }
 }
