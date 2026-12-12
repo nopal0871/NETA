@@ -83,6 +83,44 @@ object NetaPlayer {
     private var removedIds = emptySet<String>()
     private var topUp = 0
 
+    // Hapusan terakhir dari antrean, untuk fitur Undo.
+    class Removed(val track: Track, val index: Int, val wasAuto: Boolean, val token: Long)
+
+    var lastRemoved by mutableStateOf<Removed?>(null)
+        private set
+    private var replacementIds = emptyList<String>()
+
+    fun dismissUndo() {
+        lastRemoved = null
+    }
+
+    // Kembalikan lagu yang baru dihapus ke tempat semula; lagu pengganti dari radio ikut dibatalkan.
+    fun undoRemove() {
+        val r = lastRemoved ?: return
+        lastRemoved = null
+        val pending = replacementIds.isEmpty() && topUp > 0
+        removedIds = removedIds - r.track.videoId
+        mutateQueue {
+            var list = queue
+            if (replacementIds.isNotEmpty()) {
+                val ids = replacementIds.toSet()
+                list = list.filter { it.videoId !in ids }
+            }
+            if (list.none { it.videoId == r.track.videoId }) {
+                val cur = list.indexOfFirst { it.videoId == current?.videoId }
+                val at = r.index.coerceIn(cur + 1, list.size)
+                list = list.take(at) + r.track + list.drop(at)
+                if (r.wasAuto) autoIds = autoIds + r.track.videoId
+            }
+            queue = list
+        }
+        replacementIds = emptyList()
+        if (pending) {
+            topUp = (topUp - 1).coerceAtLeast(0)
+            if (topUp == 0) radioJob?.cancel()
+        }
+    }
+
     // Antrean kosong padahal AutoPlay menyala: isi dari radio.
     fun ensureQueue() {
         if (autoplayOn && current != null && upcoming.isEmpty()) refill()
@@ -196,6 +234,8 @@ object NetaPlayer {
     fun removeFromQueue(videoId: String) {
         val idx = queue.indexOfFirst { it.videoId == videoId }
         if (idx <= currentIndex()) return
+        lastRemoved = Removed(queue[idx], idx, videoId in autoIds, System.nanoTime())
+        replacementIds = emptyList()
         removedIds = removedIds + videoId
         mutateQueue { queue = queue.filter { it.videoId != videoId } }
         // Aturan hapus 1, tambah 1: ambil satu lagu pengganti dari radio.
@@ -337,6 +377,7 @@ object NetaPlayer {
         originalTail = null
         removedIds = emptySet()
         topUp = 0
+        lastRemoved = null
         if (shuffle) {
             originalTail = queue.drop(1).map { it.videoId }
             queue = queue.take(1) + queue.drop(1).shuffled()
@@ -361,6 +402,7 @@ object NetaPlayer {
             autoIds = emptySet()
             removedIds = emptySet()
             topUp = 0
+            lastRemoved = null
         }
         play(context, track)
     }
@@ -455,6 +497,7 @@ object NetaPlayer {
                 .filter { it.videoId !in removedIds && ids.add(it.videoId) && titles.add(titleKey(it)) }
                 .take(limit)
             topUp = 0
+            if (limit != Int.MAX_VALUE) replacementIds = replacementIds + added.map { it.videoId }
             autoIds = autoIds + added.map { it.videoId }
             queue = queue + added
             if (advance && current?.videoId == seed.videoId) {

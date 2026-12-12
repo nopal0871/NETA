@@ -470,6 +470,14 @@ private fun QueueSheet(onDismiss: () -> Unit) {
     val current = NetaPlayer.current
     val upNext = NetaPlayer.upNext
     val autoList = NetaPlayer.autoPlay
+    val removed = NetaPlayer.lastRemoved
+    // Bar Undo hilang sendiri setelah 5 detik.
+    androidx.compose.runtime.LaunchedEffect(removed?.token) {
+        if (removed != null) {
+            kotlinx.coroutines.delay(5000)
+            if (NetaPlayer.lastRemoved?.token == removed.token) NetaPlayer.dismissUndo()
+        }
+    }
     // Selama sebuah baris sedang digeser, usap ke bawah untuk menutup sheet dimatikan.
     var swiping by remember { mutableStateOf(false) }
     androidx.compose.runtime.DisposableEffect(Unit) {
@@ -533,7 +541,8 @@ private fun QueueSheet(onDismiss: () -> Unit) {
             )
             ModePill(NetaPlayer.shuffle, NetaPlayer.repeatMode, NetaPlayer.autoplayOn)
         }
-        LazyColumn(Modifier.fillMaxHeight(0.8f).trackTouchProbe()) {
+        Box(Modifier.fillMaxHeight(0.8f)) {
+        LazyColumn(Modifier.fillMaxSize().trackTouchProbe()) {
             if (upNext.isEmpty()) {
                 item(key = "queue-empty") {
                     Text(
@@ -582,6 +591,28 @@ private fun QueueSheet(onDismiss: () -> Unit) {
                 }
             }
             item(key = "queue-end") { Spacer(Modifier.height(32.dp)) }
+        }
+        if (removed != null) {
+            UndoBar(Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp, vertical = 12.dp)) {
+                NetaPlayer.undoRemove()
+            }
+        }
+        }
+    }
+}
+
+@Composable
+private fun UndoBar(modifier: Modifier, onUndo: () -> Unit) {
+    Row(
+        modifier.fillMaxWidth()
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
+            .background(Color(0xFF2E2B36))
+            .padding(start = 16.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text("Removed from queue", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        androidx.compose.material3.TextButton(onClick = onUndo) {
+            Text("UNDO", fontWeight = FontWeight.Bold)
         }
     }
 }
