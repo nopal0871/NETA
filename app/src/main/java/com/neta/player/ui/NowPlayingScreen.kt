@@ -472,6 +472,13 @@ private fun QueueSheet(onDismiss: () -> Unit) {
     val autoList = NetaPlayer.autoPlay
     // Selama sebuah baris sedang digeser, usap ke bawah untuk menutup sheet dimatikan.
     var swiping by remember { mutableStateOf(false) }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        TrackMenu.markSheet(true)
+        onDispose {
+            TrackMenu.markSheet(false)
+            TrackMenu.hide()
+        }
+    }
     androidx.compose.runtime.LaunchedEffect(upNext.isEmpty() && autoList.isEmpty()) {
         if (upNext.isEmpty() && autoList.isEmpty()) NetaPlayer.ensureQueue()
     }
@@ -495,6 +502,7 @@ private fun QueueSheet(onDismiss: () -> Unit) {
         contentColor = Color.White,
         sheetGesturesEnabled = !swiping
     ) {
+        TrackMenuHost(inSheet = true)
         if (current != null) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
@@ -525,7 +533,7 @@ private fun QueueSheet(onDismiss: () -> Unit) {
             )
             ModePill(NetaPlayer.shuffle, NetaPlayer.repeatMode, NetaPlayer.autoplayOn)
         }
-        LazyColumn(Modifier.fillMaxHeight(0.8f)) {
+        LazyColumn(Modifier.fillMaxHeight(0.8f).trackTouchProbe()) {
             if (upNext.isEmpty()) {
                 item(key = "queue-empty") {
                     Text(

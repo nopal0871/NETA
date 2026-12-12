@@ -19,6 +19,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.composed
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,6 +61,17 @@ object TrackMenu {
         private set
     var showInfo by mutableStateOf(false)
         private set
+    var sheetOpen by mutableStateOf(false)
+        private set
+
+    // Posisi sentuhan terakhir (koordinat window); menu menempel di sana.
+    @Volatile
+    var touch: Offset = Offset.Zero
+
+    // Sheet antrean adalah jendela sendiri: menu harus digambar di dalamnya agar tidak tertutup.
+    fun markSheet(open: Boolean) {
+        sheetOpen = open
+    }
 
     fun show(track: Track) {
         showInfo = false
@@ -67,8 +93,9 @@ private fun toast(context: Context, message: String) {
 }
 
 @Composable
-fun TrackMenuHost() {
+fun TrackMenuHost(inSheet: Boolean = false) {
     val track = TrackMenu.target ?: return
+    if (inSheet != TrackMenu.sheetOpen) return
     val context = LocalContext.current
     val soft = Color.White.copy(alpha = 0.55f)
 
@@ -78,9 +105,12 @@ fun TrackMenuHost() {
         toast(context, "Coming soon")
     }
 
-    Dialog(
+    val margin = with(LocalDensity.current) { 16.dp.roundToPx() }
+    val touch = remember(track.videoId) { TrackMenu.touch }
+    Popup(
+        popupPositionProvider = remember(touch, margin) { MenuPosition(touch, margin) },
         onDismissRequest = { TrackMenu.hide() },
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = PopupProperties(focusable = true)
     ) {
         Surface(
             modifier = Modifier.width(250.dp),
@@ -158,6 +188,42 @@ fun TrackMenuHost() {
             }
         }
     }
+}
+
+// Menempel di bawah titik sentuhan; bila tidak muat, pindah ke atasnya. Tidak keluar dari layar.
+private class MenuPosition(val touch: Offset, val margin: Int) : PopupPositionProvider {
+    override fun calculatePosition(
+        anchorBounds: IntRect,
+        windowSize: IntSize,
+        layoutDirection: LayoutDirection,
+        popupContentSize: IntSize
+    ): IntOffset {
+        val maxX = (windowSize.width - popupContentSize.width - margin).coerceAtLeast(margin)
+        val x = (touch.x - popupContentSize.width / 2f).toInt().coerceIn(margin, maxX)
+        var y = (touch.y + margin / 2).toInt()
+        if (y + popupContentSize.height > windowSize.height - margin) {
+            y = (touch.y - popupContentSize.height - margin / 2).toInt()
+        }
+        val maxY = (windowSize.height - popupContentSize.height - margin).coerceAtLeast(margin)
+        return IntOffset(x, y.coerceIn(margin, maxY))
+    }
+}
+
+// Catat posisi sentuhan terakhir (tanpa menghalangi gerakan lain) supaya menu bisa menempel.
+fun Modifier.trackTouchProbe(): Modifier = composed {
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    this
+        .onGloballyPositioned { origin = it.positionInWindow() }
+        .pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    if (event.type == PointerEventType.Press) {
+                        event.changes.firstOrNull()?.let { TrackMenu.touch = origin + it.position }
+                    }
+                }
+            }
+        }
 }
 
 @Composable

@@ -108,7 +108,7 @@ fun NetaApp() {
         androidx.compose.animation.slideOutVertically(androidx.compose.animation.core.tween(250)) { it / 2 }
 
     Surface(Modifier.fillMaxSize(), color = colors.background) {
-        Box {
+        Box(Modifier.trackTouchProbe()) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
