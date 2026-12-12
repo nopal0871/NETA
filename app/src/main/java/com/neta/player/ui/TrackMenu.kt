@@ -203,7 +203,8 @@ fun TrackMenuHost(inSheet: Boolean = false) {
                     MenuRow(
                         "download",
                         if (saved) "Remove from downloads"
-                        else if (busy != null) "Downloading " + (busy * 100).toInt() + "% (tap to cancel)"
+                        else if (busy != null) (if (dl.paused[track.videoId] == true) "Paused " else "Downloading ") +
+                            (busy * 100).toInt() + "% (tap to cancel)"
                         else "Save to downloads"
                     ) {
                         TrackMenu.hide()

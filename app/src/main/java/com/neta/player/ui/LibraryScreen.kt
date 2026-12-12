@@ -73,7 +73,7 @@ fun LibraryScreen() {
                     3 -> com.neta.player.data.Downloads.tracks
                     else -> LibraryStore.favorites
                 }
-                if (tracks.isEmpty()) {
+                if (tracks.isEmpty() && !(tab == 3 && com.neta.player.data.Downloads.pending.isNotEmpty())) {
                     Text(
                         when (tab) {
                             1 -> "Songs you play will appear here"
@@ -85,6 +85,11 @@ fun LibraryScreen() {
                     )
                 } else {
                     LazyColumn(contentPadding = PaddingValues(bottom = 210.dp)) {
+                        if (tab == 3) {
+                            items(com.neta.player.data.Downloads.pending, key = { "p" + it.videoId }) {
+                                DownloadingRow(it)
+                            }
+                        }
                         items(tracks, key = { it.videoId }) { TrackRow(it) }
                     }
                 }
@@ -156,5 +161,42 @@ private fun PlaylistDetail(playlist: Playlist, onBack: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+
+@Composable
+private fun DownloadingRow(track: com.neta.player.data.Track) {
+    val dl = com.neta.player.data.Downloads
+    val context = LocalContext.current
+    val progress = dl.progress[track.videoId] ?: 0f
+    val paused = dl.paused[track.videoId] == true
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val percent = (progress * 100).toInt()
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        TrackCover(track.thumbnailUrl, 52.dp, 10.dp)
+        Column(Modifier.weight(1f)) {
+            Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                if (paused) "Paused  $percent%" else "Downloading  $percent%",
+                style = MaterialTheme.typography.bodySmall, color = muted
+            )
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
+            )
+        }
+        TextButton(
+            onClick = { if (paused) dl.start(context, track) else dl.pause(track.videoId) },
+            contentPadding = PaddingValues(horizontal = 8.dp)
+        ) { Text(if (paused) "Resume" else "Pause") }
+        TextButton(
+            onClick = { dl.cancel(track.videoId) },
+            contentPadding = PaddingValues(horizontal = 8.dp)
+        ) { Text("Cancel") }
     }
 }

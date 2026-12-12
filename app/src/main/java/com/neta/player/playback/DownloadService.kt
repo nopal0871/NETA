@@ -45,7 +45,7 @@ class DownloadService : Service() {
             loop = scope.launch {
                 var idle = 0
                 while (true) {
-                    val snapshot = Downloads.progress.toMap()
+                    val snapshot = Downloads.progress.filterKeys { Downloads.paused[it] != true }
                     if (snapshot.isEmpty()) {
                         idle++
                         if (idle >= 3) break

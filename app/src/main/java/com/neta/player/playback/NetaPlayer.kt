@@ -662,18 +662,24 @@ object NetaPlayer {
         videoId: String,
         target: java.io.File,
         cancelled: () -> Boolean = { false },
+        offset: Long = 0L,
         onProgress: (Float) -> Unit
     ) =
         withContext(Dispatchers.IO) {
             val stream = resolve(videoId)
             val source = sourceFactory(stream).createDataSource()
             try {
-                val opened = source.open(androidx.media3.datasource.DataSpec(android.net.Uri.parse(stream.audioUrl)))
-                val total = if (opened > 0) opened else (stream.contentLengthBytes ?: -1L)
+                val opened = source.open(
+                    androidx.media3.datasource.DataSpec.Builder()
+                        .setUri(android.net.Uri.parse(stream.audioUrl))
+                        .setPosition(offset)
+                        .build()
+                )
+                val total = if (opened > 0) opened + offset else (stream.contentLengthBytes ?: -1L)
                 val buffer = ByteArray(64 * 1024)
-                var done = 0L
+                var done = offset
                 var lastStep = -1
-                java.io.FileOutputStream(target).use { out ->
+                java.io.FileOutputStream(target, offset > 0).use { out ->
                     while (true) {
                         if (cancelled()) throw java.io.IOException("cancelled")
                         val n = source.read(buffer, 0, buffer.size)

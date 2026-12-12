@@ -18,19 +18,28 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 
-// Lagu yang diunduh (audio + lirik) disimpan di folder app dan diputar tanpa internet.
+// Lagu yang diunduh (audio + lirik + cover) disimpan di folder app dan diputar tanpa internet.
 object Downloads {
     var tracks by mutableStateOf(emptyList<Track>())
         private set
 
-    // videoId -> progres 0..1 selagi diunduh.
+    // Lagu yang sedang diunduh atau dijeda.
+    var pending by mutableStateOf(emptyList<Track>())
+        private set
+
+    // videoId -> progres 0..1 selama diunduh atau dijeda.
     val progress = mutableStateMapOf<String, Float>()
+    val paused = mutableStateMapOf<String, Boolean>()
 
     private var dir: File? = null
     private var prefs: SharedPreferences? = null
     private var appCtx: Context? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    // "pause" atau "cancel" untuk unduhan yang sedang berjalan.
+    private val stopRequest = ConcurrentHashMap<String, String>()
 
     fun init(context: Context) {
         if (dir != null) return
@@ -52,6 +61,8 @@ object Downloads {
     }
 
     private fun audioFile(id: String) = dir?.let { File(it, "$id.audio") }
+
+    private fun partFile(id: String) = audioFile(id)?.let { File(it.path + ".part") }
 
     fun isDownloaded(id: String) = tracks.any { it.videoId == id }
 
@@ -86,12 +97,18 @@ object Downloads {
         )
     }
 
+    // Mulai unduhan baru, atau lanjutkan yang dijeda.
     fun start(context: Context, track: Track) {
         init(context)
         val id = track.videoId
-        if (isDownloaded(id) || progress.containsKey(id)) return
+        if (isDownloaded(id)) return
+        if (progress.containsKey(id) && paused[id] != true) return
+        val part = partFile(id) ?: return
         val target = audioFile(id) ?: return
-        progress[id] = 0f
+        paused.remove(id)
+        stopRequest.remove(id)
+        if (pending.none { it.videoId == id }) pending = pending + track
+        if (!progress.containsKey(id)) progress[id] = 0f
         try {
             val app = context.applicationContext
             androidx.core.content.ContextCompat.startForegroundService(
@@ -100,9 +117,9 @@ object Downloads {
         } catch (_: Exception) {
         }
         scope.launch {
-            val part = File(target.path + ".part")
             try {
-                NetaPlayer.downloadTo(id, part, { id in cancelledIds }) { progress[id] = it }
+                val offset = if (part.exists()) part.length() else 0L
+                NetaPlayer.downloadTo(id, part, { stopRequest.containsKey(id) }, offset) { progress[id] = it }
                 if (!part.renameTo(target)) throw IOException("rename failed")
                 runCatching { LyricsRepo.load(track)?.let { saveLyrics(id, it) } }
                 track.thumbnailUrl?.let { u ->
@@ -111,21 +128,44 @@ object Downloads {
                 }
                 tracks = listOf(track) + tracks.filter { it.videoId != id }
                 persist()
+                clearState(id)
                 say("Saved: ${track.title}")
             } catch (_: Exception) {
-                part.delete()
-                say(if (id in cancelledIds) "Download canceled" else "Download failed")
-            } finally {
-                progress.remove(id)
-                cancelledIds.remove(id)
+                when (stopRequest.remove(id)) {
+                    "pause" -> paused[id] = true
+                    "cancel" -> {
+                        part.delete()
+                        clearState(id)
+                        say("Download canceled")
+                    }
+                    else -> {
+                        part.delete()
+                        clearState(id)
+                        say("Download failed")
+                    }
+                }
             }
         }
     }
 
-    private val cancelledIds = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+    fun pause(id: String) {
+        if (progress.containsKey(id) && paused[id] != true) stopRequest[id] = "pause"
+    }
 
     fun cancel(id: String) {
-        if (progress.containsKey(id)) cancelledIds.add(id)
+        if (!progress.containsKey(id)) return
+        if (paused[id] == true) {
+            partFile(id)?.delete()
+            clearState(id)
+        } else {
+            stopRequest[id] = "cancel"
+        }
+    }
+
+    private fun clearState(id: String) {
+        progress.remove(id)
+        paused.remove(id)
+        pending = pending.filter { it.videoId != id }
     }
 
     fun remove(id: String) {
