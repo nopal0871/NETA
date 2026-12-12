@@ -70,7 +70,7 @@ private fun toast(context: Context, message: String) {
 fun TrackMenuHost() {
     val track = TrackMenu.target ?: return
     val context = LocalContext.current
-    val soft = Color.White.copy(alpha = 0.6f)
+    val soft = Color.White.copy(alpha = 0.55f)
 
     // Fitur yang belum dibangun: menu tampil dulu.
     fun soon() {
@@ -83,14 +83,14 @@ fun TrackMenuHost() {
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Surface(
-            modifier = Modifier.fillMaxWidth(0.9f).widthIn(max = 420.dp),
-            shape = RoundedCornerShape(28.dp),
+            modifier = Modifier.width(250.dp),
+            shape = RoundedCornerShape(20.dp),
             color = Color(0xFF18161D),
             contentColor = Color.White
         ) {
             if (TrackMenu.showInfo) {
-                Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Text("Song info", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Song info", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     InfoLine("Title", track.title, soft)
                     InfoLine("Artist", track.artist, soft)
                     InfoLine("Video ID", track.videoId, soft)
@@ -100,34 +100,19 @@ fun TrackMenuHost() {
                 }
             } else {
                 Column(
-                    Modifier.heightIn(max = 680.dp).verticalScroll(rememberScrollState())
-                        .padding(vertical = 18.dp)
+                    Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState())
+                        .padding(vertical = 8.dp)
                 ) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        TrackCover(track.thumbnailUrl, 52.dp, 12.dp)
-                        Spacer(Modifier.width(14.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                track.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                track.artist, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.bodyMedium, color = soft
-                            )
-                        }
-                    }
+                    Text(
+                        track.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.labelMedium, color = soft,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                    )
 
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        ActionTile("like", "Like", Modifier.weight(1f)) { soon() }
-                        ActionTile("dislike", "Dislike", Modifier.weight(1f)) { soon() }
-                        ActionTile("share", "Share", Modifier.weight(1f)) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp)) {
+                        TopAction("like", "Like", Modifier.weight(1f)) { soon() }
+                        TopAction("dislike", "Dislike", Modifier.weight(1f)) { soon() }
+                        TopAction("share", "Share", Modifier.weight(1f)) {
                             TrackMenu.hide()
                             val send = Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"
@@ -141,7 +126,7 @@ fun TrackMenuHost() {
                             )
                         }
                     }
-
+                    Rule()
                     MenuRow("video", "Convert to video") { soon() }
                     MenuRow("playlist", "Add to playlist") { soon() }
                     Rule()
@@ -167,7 +152,7 @@ fun TrackMenuHost() {
                     MenuRow("download", "Save to downloads") { soon() }
                     MenuRow("cache", "Remove from cache") { soon() }
                     Rule()
-                    MenuRow("artist", "Open artist", track.artist) { soon() }
+                    MenuRow("artist", "Open artist") { soon() }
                     MenuRow("info", "Song info") { TrackMenu.openInfo() }
                 }
             }
@@ -178,54 +163,40 @@ fun TrackMenuHost() {
 @Composable
 private fun InfoLine(label: String, value: String, soft: Color) {
     Column {
-        Text(label, style = MaterialTheme.typography.labelMedium, color = soft)
-        Text(value)
+        Text(label, style = MaterialTheme.typography.labelSmall, color = soft)
+        Text(value, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
 @Composable
 private fun Rule() {
     Box(
-        Modifier.padding(horizontal = 20.dp, vertical = 6.dp).fillMaxWidth().height(1.dp)
+        Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().height(1.dp)
             .background(Color.White.copy(alpha = 0.08f))
     )
 }
 
 @Composable
-private fun ActionTile(kind: String, label: String, modifier: Modifier, onClick: () -> Unit) {
+private fun TopAction(kind: String, label: String, modifier: Modifier, onClick: () -> Unit) {
     Column(
-        modifier.clip(RoundedCornerShape(18.dp))
-            .background(Color.White.copy(alpha = 0.08f))
-            .clickable(onClick = onClick)
-            .padding(vertical = 14.dp),
+        modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        MenuIcon(kind, Color.White, 24.dp)
-        Spacer(Modifier.height(6.dp))
-        Text(label, style = MaterialTheme.typography.labelMedium)
+        MenuIcon(kind, Color.White, 20.dp)
+        Spacer(Modifier.height(4.dp))
+        Text(label, style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.85f))
     }
 }
 
 @Composable
-private fun MenuRow(kind: String, label: String, subtitle: String? = null, onClick: () -> Unit) {
+private fun MenuRow(kind: String, label: String, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            Modifier.size(38.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.08f)),
-            contentAlignment = Alignment.Center
-        ) { MenuIcon(kind, Color.White, 20.dp) }
+        MenuIcon(kind, Color.White, 20.dp)
         Spacer(Modifier.width(14.dp))
-        Column {
-            Text(label)
-            if (subtitle != null) {
-                Text(
-                    subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.6f)
-                )
-            }
-        }
+        Text(label, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
