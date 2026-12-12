@@ -197,7 +197,24 @@ fun TrackMenuHost(inSheet: Boolean = false) {
                         )
                     }
                     Rule()
-                    MenuRow("download", "Save to downloads") { soon() }
+                    val dl = com.neta.player.data.Downloads
+                    val saved = dl.isDownloaded(track.videoId)
+                    val busy = dl.progress[track.videoId]
+                    MenuRow(
+                        "download",
+                        if (saved) "Remove from downloads"
+                        else if (busy != null) "Downloading " + (busy * 100).toInt() + "%"
+                        else "Save to downloads"
+                    ) {
+                        TrackMenu.hide()
+                        if (saved) {
+                            dl.remove(track.videoId)
+                            toast(context, "Removed from downloads")
+                        } else if (busy == null) {
+                            dl.start(context, track)
+                            toast(context, "Downloading...")
+                        }
+                    }
                     MenuRow("cache", "Remove from cache") { soon() }
                     Rule()
                     MenuRow("artist", "Open artist") { soon() }

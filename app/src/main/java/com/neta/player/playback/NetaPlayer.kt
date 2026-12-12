@@ -310,6 +310,7 @@ object NetaPlayer {
     fun play(context: Context, track: Track) {
         val exo = exo(context)
         appContext = context.applicationContext
+        com.neta.player.data.Downloads.init(context)
         if (current?.videoId == track.videoId && error == null && restoredPos == null) {
             if (!loading) toggle()
             return
@@ -332,8 +333,13 @@ object NetaPlayer {
         lock.acquire(30_000)
         job = scope.launch {
             try {
-                val stream = withContext(Dispatchers.IO) { resolve(track.videoId) }
-                exo.setMediaSource(mediaSource(track, stream))
+                val local = com.neta.player.data.Downloads.fileFor(track.videoId)
+                if (local != null) {
+                    exo.setMediaSource(localSource(track, local))
+                } else {
+                    val stream = withContext(Dispatchers.IO) { resolve(track.videoId) }
+                    exo.setMediaSource(mediaSource(track, stream))
+                }
                 exo.prepare()
                 if (resume != null && resume > 0) exo.seekTo(resume)
                 exo.play()
@@ -450,6 +456,13 @@ object NetaPlayer {
         prefetchJob?.cancel()
         prefetchingId = target.videoId
         prefetchJob = scope.launch {
+            val localFile = com.neta.player.data.Downloads.fileFor(target.videoId)
+            if (localFile != null) {
+                if (current?.videoId != seed.videoId || exo.mediaItemCount != 1) return@launch
+                exo.addMediaSource(localSource(target, localFile))
+                preparedId = target.videoId
+                return@launch
+            }
             val stream = try {
                 withContext(Dispatchers.IO) { resolve(target.videoId) }
             } catch (e: CancellationException) {
@@ -567,6 +580,7 @@ object NetaPlayer {
     // Dipanggil saat app dibuka: lagu terakhir muncul di mini player, belum berbunyi.
     fun restore(context: Context) {
         appContext = context.applicationContext
+        com.neta.player.data.Downloads.init(context)
         if (current == null) {
             try {
                 val raw = context.getSharedPreferences("player_state", Context.MODE_PRIVATE)
@@ -611,6 +625,41 @@ object NetaPlayer {
             audioQuality = AudioQuality.AUTO
         ) ?: error("No stream found")
     }
+
+    private fun localSource(track: Track, file: java.io.File): MediaSource =
+        ProgressiveMediaSource.Factory(androidx.media3.datasource.DefaultDataSource.Factory(appContext!!))
+            .createMediaSource(mediaItem(track, android.net.Uri.fromFile(file).toString()))
+
+    // Unduh audio lagu ke file (dipanggil oleh Downloads).
+    internal suspend fun downloadTo(videoId: String, target: java.io.File, onProgress: (Float) -> Unit) =
+        withContext(Dispatchers.IO) {
+            val stream = resolve(videoId)
+            val source = sourceFactory(stream).createDataSource()
+            try {
+                val opened = source.open(androidx.media3.datasource.DataSpec(android.net.Uri.parse(stream.audioUrl)))
+                val total = if (opened > 0) opened else (stream.contentLengthBytes ?: -1L)
+                val buffer = ByteArray(64 * 1024)
+                var done = 0L
+                var lastStep = -1
+                java.io.FileOutputStream(target).use { out ->
+                    while (true) {
+                        val n = source.read(buffer, 0, buffer.size)
+                        if (n == C.RESULT_END_OF_INPUT) break
+                        out.write(buffer, 0, n)
+                        done += n
+                        if (total > 0) {
+                            val step = (done * 100 / total).toInt()
+                            if (step != lastStep) {
+                                lastStep = step
+                                onProgress(step / 100f)
+                            }
+                        }
+                    }
+                }
+            } finally {
+                source.close()
+            }
+        }
 
     private fun sourceFactory(stream: ExtractedStream): DataSource.Factory {
         val http = DefaultHttpDataSource.Factory()

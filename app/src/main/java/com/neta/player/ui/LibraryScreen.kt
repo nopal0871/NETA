@@ -5,6 +5,8 @@ package com.neta.player.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -43,8 +45,8 @@ fun LibraryScreen() {
             color = MaterialTheme.colorScheme.onBackground,
             modifier = Modifier.padding(vertical = 12.dp)
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("Favorites", "Recent", "Playlists").forEachIndexed { index, label ->
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("Favorites", "Recent", "Playlists", "Downloads").forEachIndexed { index, label ->
                 FilterChip(selected = tab == index, onClick = { tab = index }, label = { Text(label) })
             }
         }
@@ -66,10 +68,18 @@ fun LibraryScreen() {
                 }
             }
             else -> {
-                val tracks = if (tab == 1) LibraryStore.history else LibraryStore.favorites
+                val tracks = when (tab) {
+                    1 -> LibraryStore.history
+                    3 -> com.neta.player.data.Downloads.tracks
+                    else -> LibraryStore.favorites
+                }
                 if (tracks.isEmpty()) {
                     Text(
-                        if (tab == 1) "Songs you play will appear here" else "Tap the star in Now Playing to save a song",
+                        when (tab) {
+                            1 -> "Songs you play will appear here"
+                            3 -> "Long-press a song and choose Save to downloads"
+                            else -> "Tap the star in Now Playing to save a song"
+                        },
                         color = muted,
                         modifier = Modifier.padding(vertical = 24.dp)
                     )

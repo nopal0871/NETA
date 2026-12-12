@@ -34,6 +34,7 @@ object LyricsRepo {
 
     suspend fun load(track: Track): Lyrics? = withContext(Dispatchers.IO) {
         found[track.videoId]?.let { return@withContext it }
+        Downloads.lyricsFor(track.videoId)?.let { return@withContext it }
         val missedAt = missed[track.videoId]
         if (missedAt != null && System.currentTimeMillis() - missedAt < RETRY_AFTER_MS) {
             return@withContext null
