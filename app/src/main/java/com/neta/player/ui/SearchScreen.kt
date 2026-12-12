@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+
 package com.neta.player.ui
 
 import android.graphics.BitmapFactory
@@ -5,6 +7,7 @@ import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -148,7 +151,12 @@ internal fun TrackRow(track: Track) {
     val context = LocalContext.current
 
     Row(
-        modifier = Modifier.fillMaxWidth().clickable { NetaPlayer.select(context, track) }.padding(vertical = 8.dp),
+        modifier = Modifier.fillMaxWidth().menuHighlight(track, 12.dp)
+            .combinedClickable(
+                onClick = { NetaPlayer.select(context, track) },
+                onLongClick = { TrackMenu.show(track) }
+            )
+            .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
@@ -166,5 +174,9 @@ internal fun TrackRow(track: Track) {
             )
         }
         Text(track.duration, style = MaterialTheme.typography.bodySmall, color = muted)
+        Text(
+            "\u22EE", color = muted,
+            modifier = Modifier.clickable { TrackMenu.show(track) }.padding(horizontal = 8.dp, vertical = 6.dp)
+        )
     }
 }

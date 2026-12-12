@@ -1,7 +1,10 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+
 package com.neta.player.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -122,7 +125,11 @@ private fun PlaylistDetail(playlist: Playlist, onBack: () -> Unit) {
             itemsIndexed(playlist.tracks, key = { _, t -> t.videoId }) { index, track ->
                 Row(
                     Modifier.fillMaxWidth()
-                        .clickable { NetaPlayer.playAll(context, playlist.tracks, index) }
+                        .menuHighlight(track, 12.dp)
+                        .combinedClickable(
+                            onClick = { NetaPlayer.playAll(context, playlist.tracks, index) },
+                            onLongClick = { TrackMenu.show(track) }
+                        )
                         .padding(vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
