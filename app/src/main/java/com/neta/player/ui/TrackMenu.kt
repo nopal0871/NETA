@@ -82,6 +82,9 @@ object TrackMenu {
         sheetOpen = open
     }
 
+    // Lagu yang sedang dipilih untuk dimasukkan ke playlist (dialog dipasang di NetaApp).
+    val addState = androidx.compose.runtime.mutableStateOf<Track?>(null)
+
     fun show(track: Track) {
         showInfo = false
         anchor = registry.firstOrNull { it.videoId == track.videoId && it.rect.contains(touch) }?.rect
@@ -169,7 +172,11 @@ fun TrackMenuHost(inSheet: Boolean = false) {
                     }
                     Rule()
                     MenuRow("video", "Convert to video") { soon() }
-                    MenuRow("playlist", "Add to playlist") { soon() }
+                    MenuRow("playlist", "Add to playlist") {
+                        val picked = TrackMenu.target
+                        TrackMenu.hide()
+                        TrackMenu.addState.value = picked
+                    }
                     Rule()
                     MenuRow("radio", "Start radio") {
                         TrackMenu.hide()

@@ -224,6 +224,9 @@ fun NetaApp() {
                 NowPlayingScreen(onClose = { showPlayer = false })
             }
             TrackMenuHost()
+        TrackMenu.addState.value?.let { picked ->
+            AddToPlaylistDialog(picked) { TrackMenu.addState.value = null }
+        }
         }
     }
 }

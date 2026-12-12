@@ -225,7 +225,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                     ) { LibraryStore.toggleFavorite(track) }
                     Spacer(Modifier.width(10.dp))
                     Box {
-                        RoundButton(R.drawable.ic_more, "More") { showMenu = true }
+                        RoundButton(R.drawable.ic_more, "More") { TrackMenu.show(track) }
                         DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
                             DropdownMenuItem(
                                 text = { Text("Add to playlist") },
