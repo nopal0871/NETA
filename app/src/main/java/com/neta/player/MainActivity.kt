@@ -14,6 +14,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         LibraryStore.init(this)
         com.neta.player.data.UiPrefs.init(this)
+        com.neta.player.playback.NetaPlayer.restore(this)
         setContent {
             val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
             val dark = when (com.neta.player.data.UiPrefs.theme) {

@@ -296,6 +296,7 @@ object NetaPlayer {
 
                 override fun onIsPlayingChanged(playing: Boolean) {
                     isPlaying = playing
+                    save()
                     if (playing) current?.let { LibraryStore.addHistory(it) }
                 }
 
@@ -309,7 +310,7 @@ object NetaPlayer {
     fun play(context: Context, track: Track) {
         val exo = exo(context)
         appContext = context.applicationContext
-        if (current?.videoId == track.videoId && error == null) {
+        if (current?.videoId == track.videoId && error == null && restoredPos == null) {
             if (!loading) toggle()
             return
         }
@@ -317,7 +318,11 @@ object NetaPlayer {
         job?.cancel()
         if (exo.isPlaying) exo.pause()
         clearPrepared()
+        val resume = if (restoredId == track.videoId) restoredPos else null
+        restoredPos = null
+        restoredId = null
         current = track
+        save(0L)
         if (queue.indexOfFirst { it.videoId == track.videoId } >= queue.size - 3) refill()
         error = null
         loading = true
@@ -330,6 +335,7 @@ object NetaPlayer {
                 val stream = withContext(Dispatchers.IO) { resolve(track.videoId) }
                 exo.setMediaSource(mediaSource(track, stream))
                 exo.prepare()
+                if (resume != null && resume > 0) exo.seekTo(resume)
                 exo.play()
             } catch (e: CancellationException) {
                 throw e
@@ -515,6 +521,79 @@ object NetaPlayer {
 
     fun seekTo(positionMs: Long) {
         player?.seekTo(positionMs)
+    }
+
+    // ---- Simpan & pulihkan lagu terakhir ----
+    private var restoredPos: Long? = null
+    private var restoredId: String? = null
+    private var ticker: Job? = null
+
+    private fun trackJson(t: Track) = org.json.JSONObject()
+        .put("id", t.videoId).put("title", t.title).put("artist", t.artist)
+        .put("duration", t.duration).put("thumb", t.thumbnailUrl ?: "")
+        .put("video", t.isVideo)
+
+    private fun trackFrom(o: org.json.JSONObject) = Track(
+        videoId = o.getString("id"),
+        title = o.optString("title"),
+        artist = o.optString("artist"),
+        duration = o.optString("duration"),
+        thumbnailUrl = o.optString("thumb").ifEmpty { null },
+        isVideo = o.optBoolean("video")
+    )
+
+    private fun save(pos: Long? = null) {
+        val context = appContext ?: return
+        val track = current ?: return
+        try {
+            val position = pos
+                ?: player?.takeIf { it.currentMediaItem?.mediaId == track.videoId }?.currentPosition
+                ?: restoredPos ?: 0L
+            val list = org.json.JSONArray()
+            queue.take(60).forEach { list.put(trackJson(it)) }
+            val auto = org.json.JSONArray()
+            autoIds.forEach { auto.put(it) }
+            val data = org.json.JSONObject()
+                .put("current", trackJson(track))
+                .put("pos", position)
+                .put("queue", list)
+                .put("auto", auto)
+            context.getSharedPreferences("player_state", Context.MODE_PRIVATE)
+                .edit().putString("state", data.toString()).apply()
+        } catch (_: Exception) {
+        }
+    }
+
+    // Dipanggil saat app dibuka: lagu terakhir muncul di mini player, belum berbunyi.
+    fun restore(context: Context) {
+        appContext = context.applicationContext
+        if (current == null) {
+            try {
+                val raw = context.getSharedPreferences("player_state", Context.MODE_PRIVATE)
+                    .getString("state", null)
+                if (raw != null) {
+                    val data = org.json.JSONObject(raw)
+                    val track = trackFrom(data.getJSONObject("current"))
+                    val list = data.getJSONArray("queue")
+                    val tracks = (0 until list.length()).map { trackFrom(list.getJSONObject(it)) }
+                    val auto = data.getJSONArray("auto")
+                    autoIds = (0 until auto.length()).map { auto.getString(it) }.toSet()
+                    queue = if (tracks.any { it.videoId == track.videoId }) tracks else listOf(track) + tracks
+                    restoredPos = data.optLong("pos", 0L)
+                    restoredId = track.videoId
+                    current = track
+                }
+            } catch (_: Exception) {
+            }
+        }
+        if (ticker == null) {
+            ticker = scope.launch {
+                while (true) {
+                    kotlinx.coroutines.delay(5000)
+                    if (isPlaying) save()
+                }
+            }
+        }
     }
 
     fun toggle() {
