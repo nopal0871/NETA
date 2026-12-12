@@ -97,6 +97,10 @@ object Downloads {
                 NetaPlayer.downloadTo(id, part) { progress[id] = it }
                 if (!part.renameTo(target)) throw IOException("rename failed")
                 runCatching { LyricsRepo.load(track)?.let { saveLyrics(id, it) } }
+                track.thumbnailUrl?.let { u ->
+                    CoverDisk.prefetch(u)
+                    CoverDisk.prefetch(u.replace(Regex("w\\d+-h\\d+"), "w544-h544"))
+                }
                 tracks = listOf(track) + tracks.filter { it.videoId != id }
                 persist()
                 say("Saved: ${track.title}")

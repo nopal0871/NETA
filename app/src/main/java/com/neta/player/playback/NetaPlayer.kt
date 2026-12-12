@@ -302,6 +302,7 @@ object NetaPlayer {
 
                 override fun onPlayerError(e: PlaybackException) {
                     error = "Playback: ${e.errorCodeName}"
+                    offline = appContext?.let { !isOnline(it) } ?: false
                 }
             })
             player = created
@@ -326,6 +327,7 @@ object NetaPlayer {
         save(0L)
         if (queue.indexOfFirst { it.videoId == track.videoId } >= queue.size - 3) refill()
         error = null
+        offline = false
         loading = true
         val lock = context.applicationContext.getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "neta:resolve")
@@ -347,6 +349,12 @@ object NetaPlayer {
                 throw e
             } catch (e: Exception) {
                 error = "${e.javaClass.simpleName}: ${e.message}"
+                offline = !isOnline(context)
+                if (offline) {
+                    android.widget.Toast.makeText(
+                        context.applicationContext, "No internet connection", android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                }
             }
             loading = false
             if (lock.isHeld) lock.release()
@@ -371,7 +379,11 @@ object NetaPlayer {
         val metadata = MediaMetadata.Builder()
             .setTitle(track.title)
             .setArtist(track.artist)
-            .setArtworkUri(artwork?.let { Uri.parse(it) })
+            .setArtworkUri(
+                artwork?.let {
+                    com.neta.player.data.CoverDisk.cachedFile(it)?.let { f -> Uri.fromFile(f) } ?: Uri.parse(it)
+                }
+            )
             .build()
         return MediaItem.Builder()
             .setMediaId(track.videoId)
@@ -581,6 +593,7 @@ object NetaPlayer {
     fun restore(context: Context) {
         appContext = context.applicationContext
         com.neta.player.data.Downloads.init(context)
+        com.neta.player.data.CoverDisk.init(context)
         if (current == null) {
             try {
                 val raw = context.getSharedPreferences("player_state", Context.MODE_PRIVATE)
@@ -624,6 +637,20 @@ object NetaPlayer {
                 .withStreamCapabilities(allowHls = false, allowSabr = false, allowBoundedRange = true),
             audioQuality = AudioQuality.AUTO
         ) ?: error("No stream found")
+    }
+
+    // Gagal karena tidak ada internet: pesan error merah disembunyikan.
+    var offline by mutableStateOf(false)
+        private set
+
+    val shownError: String? get() = if (offline) null else error
+
+    private fun isOnline(context: Context): Boolean = try {
+        val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+        caps?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+    } catch (_: Exception) {
+        true
     }
 
     private fun localSource(track: Track, file: java.io.File): MediaSource =

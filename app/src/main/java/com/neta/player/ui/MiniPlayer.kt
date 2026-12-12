@@ -65,10 +65,10 @@ fun MiniPlayer(backdrop: Backdrop, onOpen: () -> Unit, modifier: Modifier = Modi
         Column(Modifier.weight(1f)) {
             Text(track.title, color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                text = NetaPlayer.error ?: track.artist,
-                color = if (NetaPlayer.error != null) colors.error else colors.onSurfaceVariant,
+                text = NetaPlayer.shownError ?: track.artist,
+                color = if (NetaPlayer.shownError != null) colors.error else colors.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall,
-                maxLines = if (NetaPlayer.error != null) 4 else 1,
+                maxLines = if (NetaPlayer.shownError != null) 4 else 1,
                 overflow = TextOverflow.Ellipsis
             )
         }

@@ -87,7 +87,7 @@ private fun artworkOf(track: Track): ImageBitmap? {
         value = withContext(Dispatchers.IO) {
             candidates.firstNotNullOfOrNull { url ->
                 runCatching {
-                    URL(url).openStream().use { BitmapFactory.decodeStream(it) }?.asImageBitmap()
+                    com.neta.player.data.CoverDisk.open(url).use { BitmapFactory.decodeStream(it) }?.asImageBitmap()
                 }.getOrNull()
             }
         }
@@ -212,10 +212,10 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                             fontWeight = FontWeight.Bold, maxLines = 1
                         )
                         Text(
-                            NetaPlayer.error ?: track.artist,
+                            NetaPlayer.shownError ?: track.artist,
                             style = if (compact) MaterialTheme.typography.bodyMedium
                                 else MaterialTheme.typography.titleMedium,
-                            color = if (NetaPlayer.error != null) Color(0xFFFFB4AB) else faded,
+                            color = if (NetaPlayer.shownError != null) Color(0xFFFFB4AB) else faded,
                             maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis
                         )
                     }

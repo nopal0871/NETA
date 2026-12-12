@@ -11,7 +11,7 @@ import kotlinx.coroutines.withContext
 internal suspend fun coverTint(url: String): Color? = withContext(Dispatchers.IO) {
     runCatching {
         val small = url.replace(Regex("w\\d+-h\\d+"), "w120-h120")
-        val bitmap = URL(small).openStream().use { BitmapFactory.decodeStream(it) }
+        val bitmap = com.neta.player.data.CoverDisk.open(small).use { BitmapFactory.decodeStream(it) }
             ?: return@runCatching null
         val tiny = Bitmap.createScaledBitmap(bitmap, 16, 16, true)
         val hsv = FloatArray(3)

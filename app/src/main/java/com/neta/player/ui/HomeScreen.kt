@@ -313,7 +313,7 @@ private fun Cover(url: String?, px: Int, radius: Dp, modifier: Modifier) {
         val sized = url.replace(Regex("w\\d+-h\\d+"), "w$px-h$px")
         value = withContext(Dispatchers.IO) {
             runCatching {
-                URL(sized).openStream().use { BitmapFactory.decodeStream(it) }?.asImageBitmap()
+                com.neta.player.data.CoverDisk.open(sized).use { BitmapFactory.decodeStream(it) }?.asImageBitmap()
             }.getOrNull()
         }?.also { covers.put(key, it) }
     }
@@ -329,7 +329,7 @@ private fun Cover(url: String?, px: Int, radius: Dp, modifier: Modifier) {
 private suspend fun dominant(url: String): Color? = withContext(Dispatchers.IO) {
     runCatching {
         val small = url.replace(Regex("w\\d+-h\\d+"), "w120-h120")
-        val bitmap = URL(small).openStream().use { BitmapFactory.decodeStream(it) }
+        val bitmap = com.neta.player.data.CoverDisk.open(small).use { BitmapFactory.decodeStream(it) }
             ?: return@runCatching null
         val tiny = Bitmap.createScaledBitmap(bitmap, 16, 16, true)
         val hsv = FloatArray(3)

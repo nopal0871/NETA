@@ -34,7 +34,7 @@ fun TrackCover(url: String?, size: Dp, radius: Dp = 10.dp, px: Int = 200, modifi
         val sized = url.replace(Regex("w\\d+-h\\d+"), "w$px-h$px")
         value = withContext(Dispatchers.IO) {
             runCatching {
-                URL(sized).openStream().use { BitmapFactory.decodeStream(it) }?.asImageBitmap()
+                com.neta.player.data.CoverDisk.open(sized).use { BitmapFactory.decodeStream(it) }?.asImageBitmap()
             }.getOrNull()
         }?.also { trackCovers.put(key, it) }
     }
