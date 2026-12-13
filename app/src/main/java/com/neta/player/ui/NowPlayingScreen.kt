@@ -267,12 +267,13 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                             var startX = 0f
                             var startY = 0f
                             var armed = false
+                            var counted = false
                             while (true) {
                                 val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
                                 val change = event.changes.firstOrNull() ?: continue
                                 when (event.type) {
                                     androidx.compose.ui.input.pointer.PointerEventType.Press -> {
-                                        touch++
+                                        counted = false
                                         startX = change.position.x
                                         startY = change.position.y
                                         // Mode lirik: hanya dari header; mode kartu: dari 45% bagian atas.
@@ -282,6 +283,10 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                                     androidx.compose.ui.input.pointer.PointerEventType.Move -> {
                                         val dy = change.position.y - startY
                                         val dx = change.position.x - startX
+                                        if (showLyrics && !counted && Math.abs(dy) > 24.dp.toPx() && Math.abs(dy) > Math.abs(dx)) {
+                                            counted = true
+                                            touch++
+                                        }
                                         if (armed && dy > 120.dp.toPx() && dy > Math.abs(dx) * 2) {
                                             armed = false
                                             onClose()
