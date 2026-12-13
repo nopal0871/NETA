@@ -154,7 +154,19 @@ fun TrackMenuHost(inSheet: Boolean = false) {
                     )
 
                     Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp)) {
-                        TopAction("like", "Like", Modifier.weight(1f)) { soon() }
+                        TopAction(
+                            "like",
+                            if (com.neta.player.data.LibraryStore.isFavorite(track.videoId)) "Liked" else "Like",
+                            Modifier.weight(1f)
+                        ) {
+                            TrackMenu.hide()
+                            com.neta.player.data.LibraryStore.toggleFavorite(track)
+                            toast(
+                                context,
+                                if (com.neta.player.data.LibraryStore.isFavorite(track.videoId)) "Added to favorites"
+                                else "Removed from favorites"
+                            )
+                        }
                         TopAction("dislike", "Dislike", Modifier.weight(1f)) { soon() }
                         TopAction("share", "Share", Modifier.weight(1f)) {
                             TrackMenu.hide()
