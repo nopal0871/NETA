@@ -51,6 +51,9 @@ fun PlaybackScreen(onBack: () -> Unit) {
             AlignRow("Left", UiPrefs.lyricsAlign == 0) { UiPrefs.chooseLyricsAlign(0) }
             AlignRow("Center", UiPrefs.lyricsAlign == 1) { UiPrefs.chooseLyricsAlign(1) }
             AlignRow("Right", UiPrefs.lyricsAlign == 2) { UiPrefs.chooseLyricsAlign(2) }
+            Text("Lyrics style", style = MaterialTheme.typography.titleMedium)
+            AlignRow("Classic", UiPrefs.lyricsStyle == 0) { UiPrefs.chooseLyricsStyle(0) }
+            AlignRow("Reveal", UiPrefs.lyricsStyle == 1) { UiPrefs.chooseLyricsStyle(1) }
         }
     }
 }

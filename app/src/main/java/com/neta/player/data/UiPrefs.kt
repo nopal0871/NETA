@@ -42,6 +42,7 @@ object UiPrefs {
         private set
     // Posisi lirik: 0 kiri, 1 tengah, 2 kanan.
     var lyricsAlign by mutableStateOf(0)
+    var lyricsStyle by mutableStateOf(0)
         private set
 
     fun init(context: Context) {
@@ -60,6 +61,7 @@ object UiPrefs {
         showBestPart = p.getBoolean("bestPart", true)
         showQuality = p.getBoolean("showQuality", true)
         lyricsAlign = p.getInt("lyricsAlign", 0)
+        lyricsStyle = p.getInt("lyricsStyle", 0)
     }
 
     fun chooseTheme(value: Int) {
@@ -120,6 +122,11 @@ object UiPrefs {
     fun chooseLyricsAlign(value: Int) {
         lyricsAlign = value
         prefs?.edit()?.putInt("lyricsAlign", value)?.apply()
+    }
+
+    fun chooseLyricsStyle(value: Int) {
+        lyricsStyle = value
+        prefs?.edit()?.putInt("lyricsStyle", value)?.apply()
     }
 
     fun qualitySummary(): String {

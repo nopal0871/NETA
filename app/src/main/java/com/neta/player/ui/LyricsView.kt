@@ -51,7 +51,7 @@ import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.exp
 
-private const val LEAD_MS = 250L
+internal const val LEAD_MS = 250L
 private const val INTRO_GAP_MS = 4000L
 private const val MARKED_GAP_MS = 3000L
 private const val ESTIMATED_GAP_MS = 5500L
@@ -60,7 +60,7 @@ private const val ESTIMATED_GAP_MS = 5500L
 private const val GAP_DELAY_MS = 450L
 
 // Susunan layar lirik berwaktu: baris nyanyian dan jeda instrumental di antaranya.
-private sealed interface Entry {
+internal sealed interface Entry {
     val start: Long
 
     class Line(val text: String, override val start: Long, val end: Long) : Entry
@@ -173,7 +173,9 @@ private fun OffsetControl(videoId: String, modifier: Modifier) {
 private fun LyricsList(lyrics: Lyrics) {
     val entries = remember(lyrics) { buildEntries(lyrics) }
     val align = UiPrefs.lyricsAlign
-    if (entries.isEmpty()) PlainList(lyrics, align) else SyncedList(lyrics, entries, align)
+    if (entries.isEmpty()) PlainList(lyrics, align)
+    else if (UiPrefs.lyricsStyle == 1) RevealList(lyrics, entries, align)
+    else SyncedList(lyrics, entries, align)
 }
 
 @Composable
@@ -205,7 +207,7 @@ private fun PlainList(lyrics: Lyrics, align: Int) {
 }
 
 @Composable
-private fun CreditLine(lyrics: Lyrics) {
+internal fun CreditLine(lyrics: Lyrics) {
     Text(
         "Lyrics by ${lyrics.source}",
         style = MaterialTheme.typography.labelMedium,
@@ -277,9 +279,9 @@ private fun SyncedList(lyrics: Lyrics, entries: List<Entry>, align: Int) {
 }
 
 // Rentang tiap kata dalam teks beserta bagiannya (0..1) dari durasi baris.
-private class WordSpan(val start: Int, val end: Int, val from: Float, val to: Float)
+internal class WordSpan(val start: Int, val end: Int, val from: Float, val to: Float)
 
-private fun wordSpans(text: String): List<WordSpan> {
+internal fun wordSpans(text: String): List<WordSpan> {
     val found = Regex("\\S+").findAll(text).toList()
     if (found.isEmpty()) return emptyList()
     val total = found.sumOf { it.value.length + 1 }.toFloat()
@@ -370,7 +372,7 @@ private fun LineItem(
 
 // Tiga titik saat instrumental: terisi satu per satu menuju baris berikutnya.
 @Composable
-private fun GapItem(gap: Entry.Gap, isActive: Boolean, clock: MutableLongState, videoId: String?, align: Int) {
+internal fun GapItem(gap: Entry.Gap, isActive: Boolean, clock: MutableLongState, videoId: String?, align: Int) {
     val visible by animateFloatAsState(if (isActive) 1f else 0f, tween(if (isActive) 600 else 350), label = "gapShow")
     val rowHeight by animateDpAsState(
         if (isActive) 48.dp else 0.dp,
