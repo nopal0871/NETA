@@ -36,6 +36,10 @@ object UiPrefs {
         private set
     var qualityDownload by mutableStateOf(1)
         private set
+    var showBestPart by mutableStateOf(true)
+        private set
+    var showQuality by mutableStateOf(true)
+        private set
 
     fun init(context: Context) {
         if (prefs != null) return
@@ -50,6 +54,8 @@ object UiPrefs {
         qualityWifi = p.getInt("qWifi", 1)
         qualityData = p.getInt("qData", 0)
         qualityDownload = p.getInt("qDownload", 1)
+        showBestPart = p.getBoolean("bestPart", true)
+        showQuality = p.getBoolean("showQuality", true)
     }
 
     fun chooseTheme(value: Int) {
@@ -95,6 +101,16 @@ object UiPrefs {
     fun chooseQualityDownload(value: Int) {
         qualityDownload = value
         prefs?.edit()?.putInt("qDownload", value)?.apply()
+    }
+
+    fun chooseShowBestPart(value: Boolean) {
+        showBestPart = value
+        prefs?.edit()?.putBoolean("bestPart", value)?.apply()
+    }
+
+    fun chooseShowQuality(value: Boolean) {
+        showQuality = value
+        prefs?.edit()?.putBoolean("showQuality", value)?.apply()
     }
 
     fun qualitySummary(): String {

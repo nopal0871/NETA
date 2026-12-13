@@ -373,6 +373,9 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                 androidx.compose.animation.AnimatedVisibility(
                     visible = !showLyrics, enter = slowIn, exit = slowOut
                 ) { LyricPreview(lyrics) { showLyrics = true } }
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = !showLyrics, enter = slowIn, exit = slowOut
+                ) { BestPartRow(track, position, duration) }
                 Spacer(Modifier.height(18.dp))
                 Column(Modifier.padding(horizontal = 24.dp)) {
                     ThinBar(
