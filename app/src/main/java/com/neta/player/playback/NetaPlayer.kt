@@ -525,7 +525,10 @@ object NetaPlayer {
             val ids = queue.map { it.videoId }.toHashSet()
             val titles = queue.map { titleKey(it) }.toHashSet()
             val added = more
-                .filter { it.videoId !in removedIds && ids.add(it.videoId) && titles.add(titleKey(it)) }
+                .filter {
+                    it.videoId !in removedIds && !com.neta.player.data.Dislikes.has(it.videoId) &&
+                        ids.add(it.videoId) && titles.add(titleKey(it))
+                }
                 .take(limit)
             topUp = 0
             if (limit != Int.MAX_VALUE) replacementIds = replacementIds + added.map { it.videoId }
@@ -594,6 +597,7 @@ object NetaPlayer {
         appContext = context.applicationContext
         com.neta.player.data.Downloads.init(context)
         com.neta.player.data.CoverDisk.init(context)
+        com.neta.player.data.Dislikes.init(context)
         if (current == null) {
             try {
                 val raw = context.getSharedPreferences("player_state", Context.MODE_PRIVATE)
@@ -621,6 +625,17 @@ object NetaPlayer {
                 }
             }
         }
+    }
+
+    // Dislike: lagu ini tidak muncul lagi di radio/AutoPlay dan dibuang dari antrean.
+    fun dislike(track: Track) {
+        com.neta.player.data.Dislikes.add(track.videoId)
+        val playing = current?.videoId == track.videoId
+        mutateQueue {
+            queue = queue.filter { it.videoId != track.videoId || it.videoId == current?.videoId }
+            autoIds = autoIds - track.videoId
+        }
+        if (playing) next()
     }
 
     fun toggle() {

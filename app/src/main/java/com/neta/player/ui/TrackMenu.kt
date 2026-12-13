@@ -167,7 +167,20 @@ fun TrackMenuHost(inSheet: Boolean = false) {
                                 else "Removed from favorites"
                             )
                         }
-                        TopAction("dislike", "Dislike", Modifier.weight(1f)) { soon() }
+                        TopAction(
+                            "dislike",
+                            if (com.neta.player.data.Dislikes.has(track.videoId)) "Disliked" else "Dislike",
+                            Modifier.weight(1f)
+                        ) {
+                            TrackMenu.hide()
+                            if (com.neta.player.data.Dislikes.has(track.videoId)) {
+                                com.neta.player.data.Dislikes.remove(track.videoId)
+                                toast(context, "Dislike removed")
+                            } else {
+                                NetaPlayer.dislike(track)
+                                toast(context, "Won't be recommended again")
+                            }
+                        }
                         TopAction("share", "Share", Modifier.weight(1f)) {
                             TrackMenu.hide()
                             val send = Intent(Intent.ACTION_SEND).apply {

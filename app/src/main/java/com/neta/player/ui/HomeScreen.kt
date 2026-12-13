@@ -86,7 +86,7 @@ fun HomeScreen() {
 
     LaunchedEffect(seed) {
         if (seed == null || HomeState.seed == seed) return@LaunchedEffect
-        val more = withContext(Dispatchers.IO) { runCatching { radioFor(seed) }.getOrDefault(emptyList()) }
+        val more = withContext(Dispatchers.IO) { runCatching { radioFor(seed).filter { !com.neta.player.data.Dislikes.has(it.videoId) } }.getOrDefault(emptyList()) }
         if (more.isNotEmpty()) {
             HomeState.seed = seed
             HomeState.forYou = more.filter { it.videoId != seed }
