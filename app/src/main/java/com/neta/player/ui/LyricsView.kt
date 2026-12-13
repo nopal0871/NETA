@@ -3,9 +3,11 @@ package com.neta.player.ui
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -25,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -212,8 +215,7 @@ private fun SyncedList(lyrics: Lyrics, entries: List<Entry>, align: Int) {
     val clock = remember { mutableLongStateOf(0L) }
     LaunchedEffect(Unit) {
         while (true) {
-            clock.longValue = NetaPlayer.position()
-            delay(50)
+            withFrameNanos { clock.longValue = NetaPlayer.position() }
         }
     }
     val active by remember(entries, videoId) {
@@ -225,12 +227,13 @@ private fun SyncedList(lyrics: Lyrics, entries: List<Entry>, align: Int) {
 
     LaunchedEffect(active) {
         if (active < 0 || state.isScrollInProgress) return@LaunchedEffect
+        delay(40) // tunggu ruang jeda yang menutup selesai diukur
         val height = state.layoutInfo.viewportSize.height
         val item = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == active }
         if (item != null) {
             state.animateScrollBy(
                 (item.offset - height / 4).toFloat(),
-                tween(durationMillis = 800, easing = FastOutSlowInEasing)
+                spring(dampingRatio = 1f, stiffness = 140f)
             )
         } else {
             state.animateScrollToItem(active, -(height / 4))
@@ -267,7 +270,8 @@ private fun wordsText(line: Entry.Line, now: Long): AnnotatedString {
             passed += word.length + 1
             val to = passed / total
             val part = ((progress - from) / (to - from)).coerceIn(0f, 1f)
-            withStyle(SpanStyle(color = Color.White.copy(alpha = 0.4f + 0.6f * part))) { append(word) }
+            val eased = part * part * (3f - 2f * part)
+            withStyle(SpanStyle(color = Color.White.copy(alpha = 0.4f + 0.6f * eased))) { append(word) }
             if (i < words.lastIndex) append(" ")
         }
     }
@@ -281,8 +285,16 @@ private fun LineItem(
     videoId: String?,
     align: Int
 ) {
-    val scale by animateFloatAsState(if (isActive) 1f else 0.86f, tween(450), label = "lineScale")
-    val alpha by animateFloatAsState(if (isActive) 1f else 0.4f, tween(500), label = "lineAlpha")
+    val scale by animateFloatAsState(
+        if (isActive) 1f else 0.86f,
+        spring(dampingRatio = 0.85f, stiffness = 170f),
+        label = "lineScale"
+    )
+    val alpha by animateFloatAsState(
+        if (isActive) 1f else 0.4f,
+        spring(dampingRatio = 1f, stiffness = 200f),
+        label = "lineAlpha"
+    )
     val origin = TransformOrigin(
         when (align) { 1 -> 0.5f; 2 -> 1f; else -> 0f }, 0.5f
     )
@@ -314,6 +326,10 @@ private fun LineItem(
 @Composable
 private fun GapItem(gap: Entry.Gap, isActive: Boolean, clock: MutableLongState, videoId: String?, align: Int) {
     val visible by animateFloatAsState(if (isActive) 1f else 0f, tween(400), label = "gapShow")
+    // Ruang jeda terbuka halus saat jeda terjadi dan menutup seketika sesudahnya.
+    val rowHeight by animateDpAsState(
+        if (isActive) 48.dp else 0.dp, tween(if (isActive) 350 else 0), label = "gapHeight"
+    )
     val pulse by rememberInfiniteTransition(label = "gapPulse").animateFloat(
         initialValue = 1f,
         targetValue = 1.15f,
@@ -325,7 +341,7 @@ private fun GapItem(gap: Entry.Gap, isActive: Boolean, clock: MutableLongState, 
         ((now - gap.start).toFloat() / (gap.end - gap.start).coerceAtLeast(1)).coerceIn(0f, 1f)
     } else 0f
     Row(
-        Modifier.fillMaxWidth().height(48.dp).alpha(visible),
+        Modifier.fillMaxWidth().height(rowHeight).clipToBounds().alpha(visible),
         horizontalArrangement = when (align) {
             1 -> Arrangement.Center
             2 -> Arrangement.End
