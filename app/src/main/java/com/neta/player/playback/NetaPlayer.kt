@@ -283,7 +283,9 @@ object NetaPlayer {
             created.setWakeMode(C.WAKE_MODE_NETWORK)
             created.addListener(object : Player.Listener {
                 override fun onPlaybackStateChanged(playbackState: Int) {
-                    if (playbackState == Player.STATE_ENDED) next()
+                    if (playbackState == Player.STATE_ENDED) {
+                        if (sleepAtTrackEnd) finishSleep(pause = false) else next()
+                    }
                 }
 
                 override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -307,6 +309,56 @@ object NetaPlayer {
             })
             player = created
         }
+
+    // ---- Sleep timer ----
+    // sleepEndsAt: waktu habis (elapsedRealtime), 0 = tidak ada timer menit.
+    var sleepEndsAt by mutableStateOf(0L)
+        private set
+    var sleepAtTrackEnd by mutableStateOf(false)
+        private set
+
+    private val sleepHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val sleepTick = object : Runnable {
+        override fun run() {
+            if (sleepEndsAt == 0L) return
+            val left = sleepEndsAt - android.os.SystemClock.elapsedRealtime()
+            if (left <= 0L) {
+                finishSleep()
+                return
+            }
+            // Volume turun pelan di 10 detik terakhir.
+            player?.volume = if (left < 10_000L) left / 10_000f else 1f
+            sleepHandler.postDelayed(this, if (left < 10_000L) 100L else 1000L)
+        }
+    }
+    private val sleepListener = object : Player.Listener {
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            if (sleepAtTrackEnd && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) finishSleep()
+        }
+    }
+
+    fun sleepAfter(minutes: Int) {
+        cancelSleep()
+        sleepEndsAt = android.os.SystemClock.elapsedRealtime() + minutes * 60_000L
+        sleepHandler.postDelayed(sleepTick, 1000L)
+    }
+
+    fun sleepAtEndOfTrack() {
+        cancelSleep()
+        sleepAtTrackEnd = true
+        player?.addListener(sleepListener)
+    }
+
+    fun cancelSleep() = finishSleep(pause = false)
+
+    private fun finishSleep(pause: Boolean = true) {
+        sleepHandler.removeCallbacks(sleepTick)
+        sleepEndsAt = 0L
+        sleepAtTrackEnd = false
+        player?.removeListener(sleepListener)
+        if (pause) player?.pause()
+        player?.volume = 1f
+    }
 
     fun play(context: Context, track: Track) {
         val exo = exo(context)
