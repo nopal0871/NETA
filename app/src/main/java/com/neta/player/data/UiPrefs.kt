@@ -29,6 +29,13 @@ object UiPrefs {
     // Ukuran rak Home: 0 = kecil, 1 = sedang, 2 = besar.
     var shelfSize by mutableStateOf(1)
         private set
+    // Kualitas audio: 0 = Standard, 1 = High.
+    var qualityWifi by mutableStateOf(1)
+        private set
+    var qualityData by mutableStateOf(0)
+        private set
+    var qualityDownload by mutableStateOf(1)
+        private set
 
     fun init(context: Context) {
         if (prefs != null) return
@@ -40,6 +47,9 @@ object UiPrefs {
         miniBlur = p.getFloat("miniBlurDp", MINI_BLUR)
         miniDim = p.getFloat("miniDim", MINI_DIM)
         shelfSize = p.getInt("shelfSize", 1)
+        qualityWifi = p.getInt("qWifi", 1)
+        qualityData = p.getInt("qData", 0)
+        qualityDownload = p.getInt("qDownload", 1)
     }
 
     fun chooseTheme(value: Int) {
@@ -70,6 +80,26 @@ object UiPrefs {
     fun chooseShelfSize(value: Int) {
         shelfSize = value
         prefs?.edit()?.putInt("shelfSize", value)?.apply()
+    }
+
+    fun chooseQualityWifi(value: Int) {
+        qualityWifi = value
+        prefs?.edit()?.putInt("qWifi", value)?.apply()
+    }
+
+    fun chooseQualityData(value: Int) {
+        qualityData = value
+        prefs?.edit()?.putInt("qData", value)?.apply()
+    }
+
+    fun chooseQualityDownload(value: Int) {
+        qualityDownload = value
+        prefs?.edit()?.putInt("qDownload", value)?.apply()
+    }
+
+    fun qualitySummary(): String {
+        fun name(v: Int) = if (v == 1) "High" else "Standard"
+        return "Wi-Fi " + name(qualityWifi) + " \u00B7 Data " + name(qualityData)
     }
 
     fun resetBars() {

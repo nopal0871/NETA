@@ -138,6 +138,7 @@ fun TrackMenuHost(inSheet: Boolean = false) {
                     InfoLine("Title", track.title, soft)
                     InfoLine("Artist", track.artist, soft)
                     InfoLine("Video ID", track.videoId, soft)
+                    NetaPlayer.audioInfo(track.videoId)?.let { InfoLine("Audio", it, soft) }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                         TextButton(onClick = { TrackMenu.hide() }) { Text("Close") }
                     }

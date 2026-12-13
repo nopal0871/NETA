@@ -338,9 +338,11 @@ object NetaPlayer {
                 val local = com.neta.player.data.Downloads.fileFor(track.videoId)
                 if (local != null) {
                     exo.setMediaSource(localSource(track, local))
+                    infoById[track.videoId] = "Downloaded (offline)"
                 } else {
                     val stream = withContext(Dispatchers.IO) { resolve(track.videoId) }
                     exo.setMediaSource(mediaSource(track, stream))
+                    infoById[track.videoId] = describe(stream)
                 }
                 exo.prepare()
                 if (resume != null && resume > 0) exo.seekTo(resume)
@@ -472,6 +474,7 @@ object NetaPlayer {
             if (localFile != null) {
                 if (current?.videoId != seed.videoId || exo.mediaItemCount != 1) return@launch
                 exo.addMediaSource(localSource(target, localFile))
+                infoById[target.videoId] = "Downloaded (offline)"
                 preparedId = target.videoId
                 return@launch
             }
@@ -484,6 +487,7 @@ object NetaPlayer {
             }
             if (current?.videoId != seed.videoId || exo.mediaItemCount != 1) return@launch
             exo.addMediaSource(mediaSource(target, stream))
+            infoById[target.videoId] = describe(stream)
             preparedId = target.videoId
         }
     }
@@ -644,13 +648,13 @@ object NetaPlayer {
         if (exo.isPlaying) exo.pause() else exo.play()
     }
 
-    private suspend fun resolve(videoId: String): ExtractedStream {
+    private suspend fun resolve(videoId: String, forDownload: Boolean = false): ExtractedStream {
         if (innerTube.visitorData == null) innerTube.visitorData = innerTube.fetchFreshVisitorData()
         return extractor.extract(
             videoId = videoId,
             hints = ContentHints(wantVideo = false)
                 .withStreamCapabilities(allowHls = false, allowSabr = false, allowBoundedRange = true),
-            audioQuality = AudioQuality.AUTO
+            audioQuality = pickQuality(forDownload)
         ) ?: error("No stream found")
     }
 
@@ -668,6 +672,40 @@ object NetaPlayer {
         true
     }
 
+    // ---- Kualitas audio ----
+    private val infoById = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    fun audioInfo(videoId: String): String? = infoById[videoId]
+
+    private fun describe(stream: ExtractedStream): String {
+        val codec = when {
+            stream.codecs?.contains("opus", true) == true -> "Opus"
+            stream.codecs?.contains("mp4a", true) == true -> "AAC"
+            else -> (stream.mimeType ?: "audio").substringAfter("/").substringBefore(";")
+        }
+        val kbps = stream.bitrate?.let { it / 1000 }
+        return if (kbps != null && kbps > 0) "$codec \u00B7 $kbps kbps" else codec
+    }
+
+    private fun pickQuality(forDownload: Boolean): AudioQuality {
+        val level = when {
+            forDownload -> com.neta.player.data.UiPrefs.qualityDownload
+            onCellular() -> com.neta.player.data.UiPrefs.qualityData
+            else -> com.neta.player.data.UiPrefs.qualityWifi
+        }
+        return if (level == 1) AudioQuality.HIGH else AudioQuality.AUTO
+    }
+
+    private fun onCellular(): Boolean = try {
+        val cm = appContext!!.getSystemService(android.net.ConnectivityManager::class.java)
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+        caps != null &&
+            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) &&
+            !caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)
+    } catch (_: Exception) {
+        false
+    }
+
     private fun localSource(track: Track, file: java.io.File): MediaSource =
         ProgressiveMediaSource.Factory(androidx.media3.datasource.DefaultDataSource.Factory(appContext!!))
             .createMediaSource(mediaItem(track, android.net.Uri.fromFile(file).toString()))
@@ -681,7 +719,7 @@ object NetaPlayer {
         onProgress: (Float) -> Unit
     ) =
         withContext(Dispatchers.IO) {
-            val stream = resolve(videoId)
+            val stream = resolve(videoId, true)
             val source = sourceFactory(stream).createDataSource()
             try {
                 val opened = source.open(

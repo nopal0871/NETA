@@ -26,18 +26,25 @@ fun ProfileScreen() {
     var showDeveloper by rememberSaveable { mutableStateOf(false) }
 
     var showSettings by rememberSaveable { mutableStateOf(false) }
+    var showAudio by rememberSaveable { mutableStateOf(false) }
 
     BackHandler(enabled = showDeveloper) { showDeveloper = false }
     BackHandler(enabled = showSettings) { showSettings = false }
+    BackHandler(enabled = showAudio) { showAudio = false }
 
     if (showDeveloper) {
         DeveloperScreen(onBack = { showDeveloper = false })
     } else if (showSettings) {
         SettingsScreen(onBack = { showSettings = false })
+    } else if (showAudio) {
+        AudioQualityScreen(onBack = { showAudio = false })
     } else {
         Page("Profile") {
             Item("Appearance", com.neta.player.data.UiPrefs.summary()) {
                 showSettings = true
+            }
+            Item("Audio quality", com.neta.player.data.UiPrefs.qualitySummary()) {
+                showAudio = true
             }
             Item("Playback", "Coming soon")
             Item("About Developer", "Meet the maker of NETA") {
