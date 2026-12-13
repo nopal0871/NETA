@@ -2,21 +2,22 @@ package com.neta.player.ui
 
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -25,20 +26,20 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.neta.player.R
@@ -47,11 +48,16 @@ import com.neta.player.data.LyricsOffset
 import com.neta.player.data.UiPrefs
 import com.neta.player.playback.NetaPlayer
 import kotlinx.coroutines.delay
+import kotlin.math.abs
+import kotlin.math.exp
 
 private const val LEAD_MS = 250L
 private const val INTRO_GAP_MS = 4000L
 private const val MARKED_GAP_MS = 3000L
 private const val ESTIMATED_GAP_MS = 5500L
+
+// Titik jeda baru muncul sesudah baris selesai, supaya peralihannya tidak mendadak.
+private const val GAP_DELAY_MS = 450L
 
 // Susunan layar lirik berwaktu: baris nyanyian dan jeda instrumental di antaranya.
 private sealed interface Entry {
@@ -82,7 +88,7 @@ private fun buildEntries(lyrics: Lyrics): List<Entry> {
         end = maxOf(end, start + 600)
         out.add(Entry.Line(cur.value.text, start, end))
         val needed = if (marker != null) MARKED_GAP_MS else ESTIMATED_GAP_MS
-        if (nextStart != null && nextStart - end >= needed) out.add(Entry.Gap(end, nextStart))
+        if (nextStart != null && nextStart - end >= needed) out.add(Entry.Gap(end + GAP_DELAY_MS, nextStart))
     }
     return out
 }
@@ -212,6 +218,7 @@ private fun CreditLine(lyrics: Lyrics) {
 private fun SyncedList(lyrics: Lyrics, entries: List<Entry>, align: Int) {
     val state = rememberLazyListState()
     val videoId = NetaPlayer.current?.videoId
+    val dragged by state.interactionSource.collectIsDraggedAsState()
     val clock = remember { mutableLongStateOf(0L) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -225,18 +232,30 @@ private fun SyncedList(lyrics: Lyrics, entries: List<Entry>, align: Int) {
         }
     }
 
+    // Mengikuti baris aktif tiap frame: mendekati target dengan gerak halus, sehingga
+    // ruang jeda yang membuka dan menutup tidak membuat lompatan.
     LaunchedEffect(active) {
-        if (active < 0 || state.isScrollInProgress) return@LaunchedEffect
-        delay(40) // tunggu ruang jeda yang menutup selesai diukur
-        val height = state.layoutInfo.viewportSize.height
-        val item = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == active }
-        if (item != null) {
-            state.animateScrollBy(
-                (item.offset - height / 4).toFloat(),
-                spring(dampingRatio = 1f, stiffness = 140f)
-            )
-        } else {
-            state.animateScrollToItem(active, -(height / 4))
+        if (active < 0) return@LaunchedEffect
+        var last = 0L
+        var settled = 0
+        while (settled < 30) {
+            val frame = withFrameNanos { it }
+            val dt = if (last == 0L) 0.016f else ((frame - last) / 1_000_000_000f).coerceIn(0.001f, 0.1f)
+            last = frame
+            if (dragged) return@LaunchedEffect
+            val height = state.layoutInfo.viewportSize.height
+            val item = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == active }
+            if (item == null) {
+                state.scrollToItem(active, -(height / 4))
+                continue
+            }
+            val delta = (item.offset - height / 4).toFloat()
+            if (abs(delta) < 1f) {
+                settled++
+            } else {
+                settled = 0
+                state.scrollBy(delta * (1f - exp(-dt / 0.16f)))
+            }
         }
     }
 
@@ -257,26 +276,23 @@ private fun SyncedList(lyrics: Lyrics, entries: List<Entry>, align: Int) {
     }
 }
 
-// Kata yang sudah dinyanyikan terang; kata yang sedang dinyanyikan terisi bertahap.
-private fun wordsText(line: Entry.Line, now: Long): AnnotatedString {
-    val words = line.text.split(" ").filter { it.isNotEmpty() }
-    val total = words.sumOf { it.length + 1 }.toFloat()
-    val span = (line.end - line.start).coerceAtLeast(1).toFloat()
-    val progress = ((now - line.start) / span).coerceIn(0f, 1f)
+// Rentang tiap kata dalam teks beserta bagiannya (0..1) dari durasi baris.
+private class WordSpan(val start: Int, val end: Int, val from: Float, val to: Float)
+
+private fun wordSpans(text: String): List<WordSpan> {
+    val found = Regex("\\S+").findAll(text).toList()
+    if (found.isEmpty()) return emptyList()
+    val total = found.sumOf { it.value.length + 1 }.toFloat()
     var passed = 0
-    return buildAnnotatedString {
-        words.forEachIndexed { i, word ->
-            val from = passed / total
-            passed += word.length + 1
-            val to = passed / total
-            val part = ((progress - from) / (to - from)).coerceIn(0f, 1f)
-            val eased = part * part * (3f - 2f * part)
-            withStyle(SpanStyle(color = Color.White.copy(alpha = 0.4f + 0.6f * eased))) { append(word) }
-            if (i < words.lastIndex) append(" ")
-        }
+    return found.map { match ->
+        val from = passed / total
+        passed += match.value.length + 1
+        WordSpan(match.range.first, match.range.last + 1, from, passed / total)
     }
 }
 
+// Teks dasar redup; lapisan terang di atasnya disapu per kata mengikuti nyanyian.
+// Sapuan digambar di tahap gambar saja, tanpa menyusun ulang teks tiap frame.
 @Composable
 private fun LineItem(
     line: Entry.Line,
@@ -287,31 +303,23 @@ private fun LineItem(
 ) {
     val scale by animateFloatAsState(
         if (isActive) 1f else 0.86f,
-        spring(dampingRatio = 0.85f, stiffness = 170f),
+        spring(dampingRatio = 0.85f, stiffness = if (isActive) 170f else 100f),
         label = "lineScale"
     )
-    val alpha by animateFloatAsState(
-        if (isActive) 1f else 0.4f,
-        spring(dampingRatio = 1f, stiffness = 200f),
-        label = "lineAlpha"
+    val glow by animateFloatAsState(
+        if (isActive) 1f else 0f,
+        spring(dampingRatio = 1f, stiffness = if (isActive) 170f else 80f),
+        label = "lineGlow"
     )
     val origin = TransformOrigin(
         when (align) { 1 -> 0.5f; 2 -> 1f; else -> 0f }, 0.5f
     )
     val textAlign = when (align) { 1 -> TextAlign.Center; 2 -> TextAlign.End; else -> TextAlign.Start }
-    val text = if (isActive) {
-        wordsText(line, clock.longValue + LEAD_MS - LyricsOffset.of(videoId))
-    } else {
-        AnnotatedString(line.text)
-    }
-    Text(
-        text,
-        color = Color.White.copy(alpha = alpha),
-        fontSize = 28.sp,
-        lineHeight = 34.sp,
-        fontWeight = FontWeight.Bold,
-        textAlign = textAlign,
-        modifier = Modifier.fillMaxWidth()
+    val spans = remember(line.text) { wordSpans(line.text) }
+    var rects by remember(line.text) { mutableStateOf<List<Rect>>(emptyList()) }
+
+    Box(
+        Modifier.fillMaxWidth()
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -319,16 +327,55 @@ private fun LineItem(
             }
             .clickable { NetaPlayer.seekTo((line.start + LyricsOffset.of(videoId)).coerceAtLeast(0)) }
             .padding(vertical = 8.dp)
-    )
+    ) {
+        Text(
+            line.text,
+            color = Color.White.copy(alpha = 0.4f),
+            fontSize = 28.sp,
+            lineHeight = 34.sp,
+            fontWeight = FontWeight.Bold,
+            textAlign = textAlign,
+            modifier = Modifier.fillMaxWidth(),
+            onTextLayout = { result ->
+                rects = spans.map { result.getPathForRange(it.start, it.end).getBounds() }
+            }
+        )
+        Text(
+            line.text,
+            color = Color.White,
+            fontSize = 28.sp,
+            lineHeight = 34.sp,
+            fontWeight = FontWeight.Bold,
+            textAlign = textAlign,
+            modifier = Modifier.matchParentSize()
+                .graphicsLayer { alpha = glow }
+                .drawWithContent {
+                    if (glow <= 0.01f || rects.size != spans.size) return@drawWithContent
+                    val now = clock.longValue + LEAD_MS - LyricsOffset.of(videoId)
+                    val span = (line.end - line.start).coerceAtLeast(1).toFloat()
+                    val progress = ((now - line.start) / span).coerceIn(0f, 1f)
+                    val lit = Path()
+                    spans.forEachIndexed { i, word ->
+                        val part = ((progress - word.from) / (word.to - word.from)).coerceIn(0f, 1f)
+                        if (part > 0f) {
+                            val r = rects[i]
+                            lit.addRect(Rect(r.left, r.top, r.left + r.width * part, r.bottom))
+                        }
+                    }
+                    clipPath(lit) { this@drawWithContent.drawContent() }
+                }
+        )
+    }
 }
 
 // Tiga titik saat instrumental: terisi satu per satu menuju baris berikutnya.
 @Composable
 private fun GapItem(gap: Entry.Gap, isActive: Boolean, clock: MutableLongState, videoId: String?, align: Int) {
-    val visible by animateFloatAsState(if (isActive) 1f else 0f, tween(400), label = "gapShow")
-    // Ruang jeda terbuka halus saat jeda terjadi dan menutup seketika sesudahnya.
+    val visible by animateFloatAsState(if (isActive) 1f else 0f, tween(if (isActive) 600 else 350), label = "gapShow")
     val rowHeight by animateDpAsState(
-        if (isActive) 48.dp else 0.dp, tween(if (isActive) 350 else 0), label = "gapHeight"
+        if (isActive) 48.dp else 0.dp,
+        tween(if (isActive) 700 else 450, easing = FastOutSlowInEasing),
+        label = "gapHeight"
     )
     val pulse by rememberInfiniteTransition(label = "gapPulse").animateFloat(
         initialValue = 1f,
@@ -336,29 +383,25 @@ private fun GapItem(gap: Entry.Gap, isActive: Boolean, clock: MutableLongState, 
         animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
         label = "gapScale"
     )
-    val progress = if (isActive) {
+    Canvas(Modifier.fillMaxWidth().height(rowHeight).clipToBounds().graphicsLayer { alpha = visible }) {
+        if (visible <= 0.01f) return@Canvas
         val now = clock.longValue + LEAD_MS - LyricsOffset.of(videoId)
-        ((now - gap.start).toFloat() / (gap.end - gap.start).coerceAtLeast(1)).coerceIn(0f, 1f)
-    } else 0f
-    Row(
-        Modifier.fillMaxWidth().height(rowHeight).clipToBounds().alpha(visible),
-        horizontalArrangement = when (align) {
-            1 -> Arrangement.Center
-            2 -> Arrangement.End
-            else -> Arrangement.Start
-        },
-        verticalAlignment = Alignment.CenterVertically
-    ) {
+        val progress = ((now - gap.start).toFloat() / (gap.end - gap.start).coerceAtLeast(1)).coerceIn(0f, 1f)
+        val radius = 6.dp.toPx()
+        val step = 22.dp.toPx()
+        val total = step * 2 + radius * 2
+        val pad = 5.dp.toPx()
+        val startX = when (align) {
+            1 -> (size.width - total) / 2f
+            2 -> size.width - total - pad
+            else -> pad
+        }
         repeat(3) { i ->
             val fill = (progress * 3f - i).coerceIn(0f, 1f)
-            Box(
-                Modifier.padding(horizontal = 5.dp).size(12.dp)
-                    .graphicsLayer {
-                        scaleX = pulse
-                        scaleY = pulse
-                    }
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.3f + 0.7f * fill))
+            drawCircle(
+                color = Color.White.copy(alpha = 0.3f + 0.7f * fill),
+                radius = radius * pulse,
+                center = Offset(startX + radius + step * i, size.height / 2f)
             )
         }
     }
