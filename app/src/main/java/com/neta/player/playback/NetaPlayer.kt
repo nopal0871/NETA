@@ -605,6 +605,7 @@ object NetaPlayer {
         com.neta.player.data.CoverDisk.init(context)
         com.neta.player.data.Dislikes.init(context)
         com.neta.player.data.BestPartRepo.init(context)
+        com.neta.player.data.LyricsOffset.init(context)
         if (current == null) {
             try {
                 val raw = context.getSharedPreferences("player_state", Context.MODE_PRIVATE)

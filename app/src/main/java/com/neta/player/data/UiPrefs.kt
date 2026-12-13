@@ -40,6 +40,9 @@ object UiPrefs {
         private set
     var showQuality by mutableStateOf(true)
         private set
+    // Posisi lirik: 0 kiri, 1 tengah, 2 kanan.
+    var lyricsAlign by mutableStateOf(0)
+        private set
 
     fun init(context: Context) {
         if (prefs != null) return
@@ -56,6 +59,7 @@ object UiPrefs {
         qualityDownload = p.getInt("qDownload", 1)
         showBestPart = p.getBoolean("bestPart", true)
         showQuality = p.getBoolean("showQuality", true)
+        lyricsAlign = p.getInt("lyricsAlign", 0)
     }
 
     fun chooseTheme(value: Int) {
@@ -111,6 +115,11 @@ object UiPrefs {
     fun chooseShowQuality(value: Boolean) {
         showQuality = value
         prefs?.edit()?.putBoolean("showQuality", value)?.apply()
+    }
+
+    fun chooseLyricsAlign(value: Int) {
+        lyricsAlign = value
+        prefs?.edit()?.putInt("lyricsAlign", value)?.apply()
     }
 
     fun qualitySummary(): String {

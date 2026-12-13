@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -45,6 +46,12 @@ fun PlaybackScreen(onBack: () -> Unit) {
             "Shows the audio format and bitrate in use, such as Opus \u00B7 160 kbps, in Now Playing.",
             UiPrefs.showQuality
         ) { UiPrefs.chooseShowQuality(it) }
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text("Lyrics position", style = MaterialTheme.typography.titleMedium)
+            AlignRow("Left", UiPrefs.lyricsAlign == 0) { UiPrefs.chooseLyricsAlign(0) }
+            AlignRow("Center", UiPrefs.lyricsAlign == 1) { UiPrefs.chooseLyricsAlign(1) }
+            AlignRow("Right", UiPrefs.lyricsAlign == 2) { UiPrefs.chooseLyricsAlign(2) }
+        }
     }
 }
 
@@ -63,5 +70,17 @@ private fun SwitchRow(title: String, hint: String, checked: Boolean, onChange: (
             )
         }
         Switch(checked = checked, onCheckedChange = null)
+    }
+}
+
+@Composable
+private fun AlignRow(label: String, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        RadioButton(selected = selected, onClick = null)
+        Spacer(Modifier.width(12.dp))
+        Text(label, style = MaterialTheme.typography.bodyLarge)
     }
 }
