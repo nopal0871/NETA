@@ -314,6 +314,8 @@ object NetaPlayer {
     // sleepEndsAt: waktu habis (elapsedRealtime), 0 = tidak ada timer menit.
     var sleepEndsAt by mutableStateOf(0L)
         private set
+    var sleepFinishSong by mutableStateOf(false)
+        private set
     var sleepAtTrackEnd by mutableStateOf(false)
         private set
 
@@ -323,12 +325,16 @@ object NetaPlayer {
             if (sleepEndsAt == 0L) return
             val left = sleepEndsAt - android.os.SystemClock.elapsedRealtime()
             if (left <= 0L) {
+                if (sleepFinishSong) {
+                    armEndOfTrack()
+                    return
+                }
                 finishSleep()
                 return
             }
             // Volume turun pelan di 10 detik terakhir.
-            player?.volume = if (left < 10_000L) left / 10_000f else 1f
-            sleepHandler.postDelayed(this, if (left < 10_000L) 100L else 1000L)
+            player?.volume = if (!sleepFinishSong && left < 10_000L) left / 10_000f else 1f
+            sleepHandler.postDelayed(this, if (!sleepFinishSong && left < 10_000L) 100L else 1000L)
         }
     }
     private val sleepListener = object : Player.Listener {
@@ -337,8 +343,9 @@ object NetaPlayer {
         }
     }
 
-    fun sleepAfter(minutes: Int) {
+    fun sleepAfter(minutes: Int, finishSong: Boolean = false) {
         cancelSleep()
+        sleepFinishSong = finishSong
         sleepEndsAt = android.os.SystemClock.elapsedRealtime() + minutes * 60_000L
         sleepHandler.postDelayed(sleepTick, 1000L)
     }
@@ -349,12 +356,22 @@ object NetaPlayer {
         player?.addListener(sleepListener)
     }
 
+    // Waktu habis pada mode End of song: lagu dihabiskan dulu, lalu berhenti.
+    private fun armEndOfTrack() {
+        sleepHandler.removeCallbacks(sleepTick)
+        sleepEndsAt = 0L
+        sleepFinishSong = false
+        sleepAtTrackEnd = true
+        player?.addListener(sleepListener)
+    }
+
     fun cancelSleep() = finishSleep(pause = false)
 
     private fun finishSleep(pause: Boolean = true) {
         sleepHandler.removeCallbacks(sleepTick)
         sleepEndsAt = 0L
         sleepAtTrackEnd = false
+        sleepFinishSong = false
         player?.removeListener(sleepListener)
         if (pause) player?.pause()
         player?.volume = 1f

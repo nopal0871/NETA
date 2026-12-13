@@ -64,6 +64,8 @@ object TrackMenu {
         private set
     var showInfo by mutableStateOf(false)
         private set
+    var showSleep by mutableStateOf(false)
+        private set
     var sheetOpen by mutableStateOf(false)
         private set
 
@@ -87,13 +89,19 @@ object TrackMenu {
 
     fun show(track: Track) {
         showInfo = false
+        showSleep = false
         anchor = registry.firstOrNull { it.videoId == track.videoId && it.rect.contains(touch) }?.rect
         target = track
     }
 
     fun hide() {
+        showSleep = false
         target = null
         showInfo = false
+    }
+
+    fun openSleep() {
+        showSleep = true
     }
 
     fun openInfo() {
@@ -132,7 +140,9 @@ fun TrackMenuHost(inSheet: Boolean = false) {
             color = Color(0xFF18161D),
             contentColor = Color.White
         ) {
-            if (TrackMenu.showInfo) {
+            if (TrackMenu.showSleep) {
+                SleepPanel()
+            } else if (TrackMenu.showInfo) {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Song info", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     InfoLine("Title", track.title, soft)
@@ -248,6 +258,10 @@ fun TrackMenuHost(inSheet: Boolean = false) {
                     Rule()
                     MenuRow("artist", "Open artist") { soon() }
                     MenuRow("info", "Song info") { TrackMenu.openInfo() }
+                    if (NetaPlayer.current?.videoId == track.videoId) {
+                        val on = NetaPlayer.sleepEndsAt > 0L || NetaPlayer.sleepAtTrackEnd
+                        MenuRow("sleep", if (on) "Sleep timer \u00b7 on" else "Sleep timer") { TrackMenu.openSleep() }
+                    }
                 }
             }
         }
@@ -396,6 +410,12 @@ internal fun MenuIcon(kind: String, tint: Color, boxSize: Dp = 22.dp) {
                 }
                 star.close()
                 drawPath(star, tint, style = line)
+            }
+            "sleep" -> {
+                val outer = Path().apply { addOval(Rect(p(0.5f, 0.5f), w * 0.4f)) }
+                val bite = Path().apply { addOval(Rect(p(0.68f, 0.36f), w * 0.34f)) }
+                val moon = Path.combine(androidx.compose.ui.graphics.PathOperation.Difference, outer, bite)
+                drawPath(moon, tint, style = line)
             }
             "dislike" -> {
                 drawCircle(tint, radius = w * 0.4f, center = p(0.5f, 0.5f), style = line)
