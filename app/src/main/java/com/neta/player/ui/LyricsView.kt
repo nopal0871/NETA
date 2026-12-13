@@ -221,12 +221,7 @@ private fun SyncedList(lyrics: Lyrics, entries: List<Entry>, align: Int) {
     val state = rememberLazyListState()
     val videoId = NetaPlayer.current?.videoId
     val dragged by state.interactionSource.collectIsDraggedAsState()
-    val clock = remember { mutableLongStateOf(0L) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            withFrameNanos { clock.longValue = NetaPlayer.position() }
-        }
-    }
+    val clock = rememberLyricClock()
     val active by remember(entries, videoId) {
         derivedStateOf {
             val now = clock.longValue + LEAD_MS - LyricsOffset.of(videoId)
@@ -276,6 +271,34 @@ private fun SyncedList(lyrics: Lyrics, entries: List<Entry>, align: Int) {
         }
         CreditLine(lyrics)
     }
+}
+
+// Jam lirik yang mulus: maju sebesar waktu antar-frame, lalu dikoreksi pelan oleh posisi
+// pemutar. Posisi pemutar sendiri naik per langkah kasar, jadi tidak dipakai mentah-mentah.
+// Melompat langsung hanya saat dijeda, di-seek, atau selisihnya besar.
+@Composable
+internal fun rememberLyricClock(): MutableLongState {
+    val clock = remember { mutableLongStateOf(NetaPlayer.position()) }
+    LaunchedEffect(Unit) {
+        var shown = NetaPlayer.position().toDouble()
+        var lastFrame = 0L
+        while (true) {
+            withFrameNanos { frame ->
+                val reported = NetaPlayer.position()
+                val dtMs = if (lastFrame == 0L) 0.0 else ((frame - lastFrame) / 1_000_000.0).coerceIn(0.0, 100.0)
+                lastFrame = frame
+                if (!NetaPlayer.isPlaying) {
+                    shown = reported.toDouble()
+                } else {
+                    shown += dtMs
+                    val error = reported - shown
+                    if (abs(error) > 500.0) shown = reported.toDouble() else shown += error * 0.05
+                }
+                clock.longValue = shown.toLong()
+            }
+        }
+    }
+    return clock
 }
 
 // Rentang tiap kata dalam teks beserta bagiannya (0..1) dari durasi baris.

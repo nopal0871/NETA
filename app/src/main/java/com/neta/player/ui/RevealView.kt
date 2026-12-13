@@ -58,12 +58,7 @@ internal fun RevealList(lyrics: Lyrics, entries: List<Entry>, align: Int) {
     val state = rememberLazyListState()
     val videoId = NetaPlayer.current?.videoId
     val dragged by state.interactionSource.collectIsDraggedAsState()
-    val clock = remember { mutableLongStateOf(0L) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            withFrameNanos { clock.longValue = NetaPlayer.position() }
-        }
-    }
+    val clock = rememberLyricClock()
     val active by remember(entries, videoId) {
         derivedStateOf {
             val now = clock.longValue + LEAD_MS - LyricsOffset.of(videoId)
