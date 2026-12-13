@@ -7,6 +7,7 @@ import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlin.math.abs
 import java.io.File
 
 object HeroStore {
@@ -19,6 +20,42 @@ object HeroStore {
     var durationMs by mutableStateOf(0L)
         private set
 
+    var startMs by mutableStateOf(0L)
+        private set
+    var zoom by mutableStateOf(1f)
+        private set
+    var cx by mutableStateOf(0.5f)
+        private set
+    var cy by mutableStateOf(0.5f)
+        private set
+    var srcWidth by mutableStateOf(0)
+        private set
+    var srcHeight by mutableStateOf(0)
+        private set
+
+    // Rasio dianggap pas bila dekat 16:9; ukuran yang tak diketahui dianggap pas.
+    val ratioOk: Boolean
+        get() = srcWidth <= 0 || srcHeight <= 0 ||
+            abs(srcWidth.toFloat() / srcHeight - 16f / 9f) < 0.03f
+    val tooLong: Boolean
+        get() = isVideo && durationMs > 10_500L
+
+    // Layar atur hanya muncul bila rasio atau durasinya berbeda.
+    fun needsEdit(): Boolean = !ratioOk || tooLong
+
+    fun applyEdit(start: Long, newZoom: Float, newCx: Float, newCy: Float) {
+        startMs = start
+        zoom = newZoom
+        cx = newCx
+        cy = newCy
+        prefs?.edit()
+            ?.putLong("startMs", start)
+            ?.putFloat("zoom", newZoom)
+            ?.putFloat("cx", newCx)
+            ?.putFloat("cy", newCy)
+            ?.apply()
+    }
+
     private var prefs: SharedPreferences? = null
 
     fun init(context: Context) {
@@ -30,6 +67,12 @@ object HeroStore {
             path = saved
             isVideo = store.getBoolean("video", false)
             durationMs = store.getLong("duration", 0L)
+            startMs = store.getLong("startMs", 0L)
+            zoom = store.getFloat("zoom", 1f)
+            cx = store.getFloat("cx", 0.5f)
+            cy = store.getFloat("cy", 0.5f)
+            srcWidth = store.getInt("srcW", 0)
+            srcHeight = store.getInt("srcH", 0)
         }
     }
 
@@ -58,14 +101,27 @@ object HeroStore {
         }
 
         val duration = if (video) readDuration(target) else 0L
+        val (sw, sh) = readSize(target, video)
         prefs?.edit()
             ?.putString("path", target.path)
             ?.putBoolean("video", video)
             ?.putLong("duration", duration)
+            ?.putLong("startMs", 0L)
+            ?.putFloat("zoom", 1f)
+            ?.putFloat("cx", 0.5f)
+            ?.putFloat("cy", 0.5f)
+            ?.putInt("srcW", sw)
+            ?.putInt("srcH", sh)
             ?.apply()
         path = target.path
         isVideo = video
         durationMs = duration
+        startMs = 0L
+        zoom = 1f
+        cx = 0.5f
+        cy = 0.5f
+        srcWidth = sw
+        srcHeight = sh
         dir.listFiles()?.filter { it != target }?.forEach { it.delete() }
         return null
     }
@@ -76,6 +132,33 @@ object HeroStore {
         path = null
         isVideo = false
         durationMs = 0L
+    }
+
+    // Ukuran tampil (sudah memperhitungkan rotasi); (0, 0) bila tidak terbaca.
+    private fun readSize(file: File, video: Boolean): Pair<Int, Int> {
+        return try {
+            if (video) {
+                val retriever = MediaMetadataRetriever()
+                try {
+                    retriever.setDataSource(file.path)
+                    val w = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+                    val h = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+                    val rot = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+                    if (rot == 90 || rot == 270) Pair(h, w) else Pair(w, h)
+                } finally {
+                    runCatching { retriever.release() }
+                }
+            } else {
+                val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                android.graphics.BitmapFactory.decodeFile(file.path, bounds)
+                val orientation = android.media.ExifInterface(file.path)
+                    .getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1)
+                if (orientation == 6 || orientation == 8) Pair(bounds.outHeight, bounds.outWidth)
+                else Pair(bounds.outWidth, bounds.outHeight)
+            }
+        } catch (e: Exception) {
+            Pair(0, 0)
+        }
     }
 
     private fun readDuration(file: File): Long {

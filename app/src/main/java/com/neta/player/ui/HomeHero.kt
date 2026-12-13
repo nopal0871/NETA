@@ -47,11 +47,13 @@ internal fun HomeHero() {
     HeroStore.init(context)
     val scope = rememberCoroutineScope()
     var menu by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(false) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) scope.launch {
             val error = withContext(Dispatchers.IO) { HeroStore.save(context, uri) }
             if (error != null) Toast.makeText(context, error, Toast.LENGTH_LONG).show()
+            else if (HeroStore.needsEdit()) editing = true
         }
     }
     val pick = {
@@ -85,12 +87,17 @@ internal fun HomeHero() {
                 )
             }
         } else if (HeroStore.isVideo) {
-            HeroVideo(path, HeroStore.durationMs)
+            HeroVideoView(path, HeroStore.durationMs, HeroStore.startMs, HeroStore.zoom, HeroStore.cx, HeroStore.cy)
         } else {
-            HeroPhoto(path)
+            HeroPhotoView(path, HeroStore.zoom, HeroStore.cx, HeroStore.cy)
         }
 
+        if (editing && HeroStore.path != null) HeroEditor { editing = false }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(text = { Text("Adjust") }, onClick = {
+                menu = false
+                editing = true
+            })
             DropdownMenuItem(text = { Text("Change") }, onClick = {
                 menu = false
                 pick()
