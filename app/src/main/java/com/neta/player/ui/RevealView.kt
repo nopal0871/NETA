@@ -133,6 +133,12 @@ private fun RevealLine(
     val spans = remember(line.text) { wordSpans(line.text) }
     var layout by remember(line.text) { mutableStateOf<TextLayoutResult?>(null) }
     var rects by remember(line.text) { mutableStateOf<List<Rect>>(emptyList()) }
+    // Baru bisa diketuk setelah kata pertama mulai muncul; hanya berubah sekali, tanpa susun ulang per frame.
+    val revealed by remember(line, videoId) {
+        derivedStateOf {
+            clock.longValue + LEAD_MS - LyricsOffset.of(videoId) >= line.start - REVEAL_ENTER_MS.toLong()
+        }
+    }
 
     Box(
         Modifier.fillMaxWidth()
@@ -141,7 +147,7 @@ private fun RevealLine(
                 scaleY = scale
                 transformOrigin = origin
             }
-            .clickable { NetaPlayer.seekTo((line.start + LyricsOffset.of(videoId)).coerceAtLeast(0)) }
+            .clickable(enabled = revealed) { NetaPlayer.seekTo((line.start + LyricsOffset.of(videoId)).coerceAtLeast(0)) }
             .padding(vertical = 8.dp)
     ) {
         // Teks hanya untuk tata letak (transparan); kata digambar sendiri di tahap draw.
