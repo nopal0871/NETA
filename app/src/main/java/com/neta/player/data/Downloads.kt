@@ -66,6 +66,9 @@ object Downloads {
 
     fun isDownloaded(id: String) = tracks.any { it.videoId == id }
 
+    // Format audio yang dipakai saat lagu ini diunduh, misalnya "Opus \u00B7 160 kbps".
+    fun qualityOf(id: String): String? = prefs?.getString("q_$id", null)
+
     fun fileFor(id: String): File? =
         if (isDownloaded(id)) audioFile(id)?.takeIf { it.exists() } else null
 
@@ -121,6 +124,7 @@ object Downloads {
                 val offset = if (part.exists()) part.length() else 0L
                 NetaPlayer.downloadTo(id, part, { stopRequest.containsKey(id) }, offset) { progress[id] = it }
                 if (!part.renameTo(target)) throw IOException("rename failed")
+                NetaPlayer.takeDownloadInfo(id)?.let { prefs?.edit()?.putString("q_$id", it)?.apply() }
                 runCatching { LyricsRepo.load(track)?.let { saveLyrics(id, it) } }
                 track.thumbnailUrl?.let { u ->
                     CoverDisk.prefetch(u)
@@ -171,6 +175,7 @@ object Downloads {
     fun remove(id: String) {
         audioFile(id)?.delete()
         dir?.let { File(it, "lyrics/$id.json").delete() }
+        prefs?.edit()?.remove("q_$id")?.apply()
         tracks = tracks.filter { it.videoId != id }
         persist()
     }

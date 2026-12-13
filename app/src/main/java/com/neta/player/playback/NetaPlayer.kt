@@ -338,7 +338,8 @@ object NetaPlayer {
                 val local = com.neta.player.data.Downloads.fileFor(track.videoId)
                 if (local != null) {
                     exo.setMediaSource(localSource(track, local))
-                    infoById[track.videoId] = "Downloaded (offline)"
+                    infoById[track.videoId] =
+                        "Downloaded \u00B7 " + (com.neta.player.data.Downloads.qualityOf(track.videoId) ?: "offline")
                 } else {
                     val stream = withContext(Dispatchers.IO) { resolve(track.videoId) }
                     exo.setMediaSource(mediaSource(track, stream))
@@ -474,7 +475,8 @@ object NetaPlayer {
             if (localFile != null) {
                 if (current?.videoId != seed.videoId || exo.mediaItemCount != 1) return@launch
                 exo.addMediaSource(localSource(target, localFile))
-                infoById[target.videoId] = "Downloaded (offline)"
+                infoById[target.videoId] =
+                    "Downloaded \u00B7 " + (com.neta.player.data.Downloads.qualityOf(target.videoId) ?: "offline")
                 preparedId = target.videoId
                 return@launch
             }
@@ -678,6 +680,11 @@ object NetaPlayer {
 
     fun audioInfo(videoId: String): String? = infoById[videoId]
 
+    private val downloadedInfo = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    // Format yang dipakai saat mengunduh, diambil sekali oleh Downloads.
+    internal fun takeDownloadInfo(id: String): String? = downloadedInfo.remove(id)
+
     private fun describe(stream: ExtractedStream): String {
         val codec = when {
             stream.codecs?.contains("opus", true) == true -> "Opus"
@@ -721,6 +728,7 @@ object NetaPlayer {
     ) =
         withContext(Dispatchers.IO) {
             val stream = resolve(videoId, true)
+            downloadedInfo[videoId] = describe(stream)
             val source = sourceFactory(stream).createDataSource()
             try {
                 val opened = source.open(
