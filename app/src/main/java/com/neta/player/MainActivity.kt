@@ -21,6 +21,7 @@ class MainActivity : ComponentActivity() {
         ) {
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 7)
         }
+        com.neta.player.data.FontStore.init(this)
         setContent {
             val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
             val dark = when (com.neta.player.data.UiPrefs.theme) {
@@ -40,7 +41,11 @@ class MainActivity : ComponentActivity() {
                 )
                 onDispose { }
             }
-            NetaTheme(darkTheme = dark, brutal = com.neta.player.data.UiPrefs.style == 1) {
+            NetaTheme(
+                darkTheme = dark,
+                brutal = com.neta.player.data.UiPrefs.style == 1,
+                fontFamily = com.neta.player.data.FontStore.family
+            ) {
                 NetaApp()
             }
         }

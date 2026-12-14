@@ -1,5 +1,23 @@
 package com.neta.player.ui
 
+import kotlinx.coroutines.withContext
+
+import kotlinx.coroutines.launch
+
+import kotlinx.coroutines.Dispatchers
+
+import com.neta.player.data.FontStore
+
+import androidx.compose.ui.platform.LocalContext
+
+import androidx.compose.runtime.rememberCoroutineScope
+
+import androidx.activity.result.contract.ActivityResultContracts
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+
+import android.widget.Toast
+
 import com.neta.player.ui.theme.brutal
 
 import androidx.compose.foundation.background
@@ -60,6 +78,8 @@ fun SettingsScreen(onBack: () -> Unit) {
             Option("NETA", UiPrefs.style == 0) { UiPrefs.chooseStyle(0) }
             Option("Neo-brutal", UiPrefs.style == 1) { UiPrefs.chooseStyle(1) }
         }
+
+        FontGroup()
 
         Group("Shelf size") {
             Option("Small (compact)", UiPrefs.shelfSize == 0) { UiPrefs.chooseShelfSize(0) }
@@ -142,5 +162,46 @@ private fun SliderRow(
             )
         }
         Slider(value = value, onValueChange = onChange, valueRange = range)
+    }
+}
+
+@Composable
+private fun FontGroup() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) scope.launch {
+            val message = withContext(Dispatchers.IO) { FontStore.import(context, uris) }
+            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+        }
+    }
+    Group("Font") {
+        Option("NETA (default)", FontStore.selected == null) { FontStore.choose(null) }
+        FontStore.fonts.forEach { font ->
+            Row(
+                Modifier.fillMaxWidth().clickable { FontStore.choose(font.id) }
+                    .padding(start = 18.dp, end = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    font.name,
+                    Modifier.weight(1f).padding(vertical = 12.dp),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontFamily = FontStore.familyOf(font.id)
+                )
+                RadioButton(selected = FontStore.selected == font.id, onClick = null)
+                Text(
+                    "\u2715",
+                    Modifier.clickable { FontStore.remove(font.id) }.padding(horizontal = 14.dp, vertical = 12.dp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        Text(
+            "Import fonts (.ttf, .otf)",
+            Modifier.fillMaxWidth().clickable { picker.launch(arrayOf("*/*")) }
+                .padding(horizontal = 18.dp, vertical = 12.dp),
+            color = MaterialTheme.colorScheme.primary
+        )
     }
 }
