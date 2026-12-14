@@ -73,13 +73,13 @@ private val BrutalDark = darkColorScheme(
     onSecondaryContainer = Color(0xFFF7F3E8),
     tertiary = Color(0xFF6BB8FF),
     onTertiary = Color(0xFF111111),
-    background = Color(0xFF0E0E0E),
+    background = Color(0xFF17150F),
     onBackground = Color(0xFFF7F3E8),
-    surface = Color(0xFF1A1A1A),
+    surface = Color(0xFF231F18),
     onSurface = Color(0xFFF7F3E8),
-    surfaceVariant = Color(0xFF2B2B2B),
+    surfaceVariant = Color(0xFF302B22),
     onSurfaceVariant = Color(0xFFCFC9B8),
-    outline = Color(0xFFF7F3E8),
+    outline = Color(0xFFD9D2BE),
     outlineVariant = Color(0xFF6E6A5C)
 )
 

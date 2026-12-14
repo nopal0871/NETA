@@ -1,5 +1,7 @@
 package com.neta.player.ui
 
+import com.neta.player.ui.theme.brutal
+
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.compose.material3.Icon
@@ -150,6 +152,7 @@ fun NetaApp() {
                         .navigationBarsPadding()
                         .padding(horizontal = 20.dp, vertical = 12.dp)
                         .fillMaxWidth()
+                        .brutal(barShape)
                         .drawBackdrop(
                             backdrop = backdrop,
                             shape = { barShape },
@@ -168,12 +171,13 @@ fun NetaApp() {
                 ) {
                     NetaTab.entries.forEach { tab ->
                         val active = selected == tab
-                        val tint = if (active) colors.onSurface else colors.onSurfaceVariant
+                        val brutal = com.neta.player.ui.theme.LocalBrutal.current
+                        val tint = if (active) (if (brutal) colors.onPrimary else colors.onSurface) else colors.onSurfaceVariant
                         Column(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(30.dp))
-                                .background(if (active) colors.onSurface.copy(alpha = 0.12f) else Color.Transparent)
+                                .background(if (active) (if (brutal) colors.primary else colors.onSurface.copy(alpha = 0.12f)) else Color.Transparent)
                                 .selectable(selected = active, role = Role.Tab) { selected = tab }
                                 .padding(vertical = 8.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
