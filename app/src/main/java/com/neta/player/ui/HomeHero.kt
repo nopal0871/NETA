@@ -1,5 +1,7 @@
 package com.neta.player.ui
 
+import com.neta.player.ui.theme.brutal
+
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
@@ -66,7 +68,7 @@ internal fun HomeHero() {
             .padding(horizontal = 20.dp)
             .fillMaxWidth()
             .aspectRatio(16f / 9f)
-            .clip(RoundedCornerShape(24.dp))
+            .brutal(RoundedCornerShape(24.dp)).clip(RoundedCornerShape(24.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .combinedClickable(
                 onClick = { if (path == null) pick() },

@@ -79,7 +79,7 @@ fun SearchScreen() {
             modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
             placeholder = { Text("Search songs") },
             singleLine = true,
-            shape = RoundedCornerShape(28.dp),
+            shape = if (com.neta.player.ui.theme.LocalBrutal.current) RoundedCornerShape(8.dp) else RoundedCornerShape(28.dp),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = {
                 focus.clearFocus()

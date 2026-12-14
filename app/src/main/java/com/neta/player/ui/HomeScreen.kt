@@ -1,6 +1,8 @@
 @file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 package com.neta.player.ui
 
+import com.neta.player.ui.theme.brutal
+
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
@@ -281,7 +283,7 @@ private fun Featured(track: Track, onPlay: () -> Unit) {
     Box(
         Modifier.padding(horizontal = 20.dp).fillMaxWidth().aspectRatio(dims.featured)
             .menuHighlight(track, 26.dp)
-            .clip(RoundedCornerShape(26.dp))
+            .brutal(RoundedCornerShape(26.dp)).clip(RoundedCornerShape(26.dp))
             .combinedClickable(onClick = onPlay, onLongClick = { TrackMenu.show(track) })
     ) {
         Cover(track.thumbnailUrl, 544, 0.dp, Modifier.fillMaxSize())

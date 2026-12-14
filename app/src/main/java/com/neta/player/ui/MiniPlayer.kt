@@ -1,5 +1,7 @@
 package com.neta.player.ui
 
+import com.neta.player.ui.theme.brutal
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.draw.clip
@@ -36,11 +38,12 @@ fun MiniPlayer(backdrop: Backdrop, onOpen: () -> Unit, modifier: Modifier = Modi
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(28.dp)
     val blurDp = com.neta.player.data.UiPrefs.miniBlur
-    val dim = com.neta.player.data.UiPrefs.miniDim
+    val dim = if (com.neta.player.ui.theme.LocalBrutal.current) 1f else com.neta.player.data.UiPrefs.miniDim
 
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .brutal(shape)
             .drawBackdrop(
                 backdrop = backdrop,
                 shape = { shape },

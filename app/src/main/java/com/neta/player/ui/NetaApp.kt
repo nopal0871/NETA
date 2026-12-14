@@ -86,7 +86,7 @@ fun NetaApp() {
     val backdrop = rememberLayerBackdrop()
     val barShape = RoundedCornerShape(36.dp)
     val navBlur = com.neta.player.data.UiPrefs.navBlur
-    val navDim = com.neta.player.data.UiPrefs.navDim
+    val navDim = if (com.neta.player.ui.theme.LocalBrutal.current) 1f else com.neta.player.data.UiPrefs.navDim
 
     // Gulir ke bawah: bar mengecil. Gulir ke atas: kembali normal.
     val compact = remember { mutableStateOf(false) }

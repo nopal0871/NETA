@@ -1,5 +1,7 @@
 package com.neta.player.ui
 
+import com.neta.player.ui.theme.brutal
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -105,8 +107,8 @@ private fun Group(title: String, content: @Composable () -> Unit) {
         )
         Column(
             Modifier.fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                .brutal(RoundedCornerShape(20.dp)).clip(RoundedCornerShape(20.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (com.neta.player.ui.theme.LocalBrutal.current) 1f else 0.5f))
         ) { content() }
     }
 }

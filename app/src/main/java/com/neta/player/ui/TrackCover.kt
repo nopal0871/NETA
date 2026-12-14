@@ -1,5 +1,7 @@
 package com.neta.player.ui
 
+import com.neta.player.ui.theme.brutal
+
 import android.graphics.BitmapFactory
 import android.util.LruCache
 import androidx.compose.foundation.Image
@@ -39,7 +41,7 @@ fun TrackCover(url: String?, size: Dp, radius: Dp = 10.dp, px: Int = 200, modifi
         }?.also { trackCovers.put(key, it) }
     }
     Box(
-        modifier.size(size).clip(RoundedCornerShape(radius))
+        modifier.size(size).brutal(RoundedCornerShape(radius)).clip(RoundedCornerShape(radius))
             .background(MaterialTheme.colorScheme.surfaceVariant)
     ) {
         image?.let { Image(it, null, Modifier.size(size), contentScale = ContentScale.Crop) }
