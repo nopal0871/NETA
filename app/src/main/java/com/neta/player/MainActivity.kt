@@ -40,7 +40,7 @@ class MainActivity : ComponentActivity() {
                 )
                 onDispose { }
             }
-            NetaTheme(darkTheme = dark) {
+            NetaTheme(darkTheme = dark, brutal = com.neta.player.data.UiPrefs.style == 1) {
                 NetaApp()
             }
         }

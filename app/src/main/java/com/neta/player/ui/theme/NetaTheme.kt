@@ -1,10 +1,18 @@
 package com.neta.player.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 
 private val DarkScheme = darkColorScheme(
     primary = NetaColors.DarkAccent,
@@ -32,13 +40,94 @@ private val LightScheme = lightColorScheme(
     outlineVariant = NetaColors.LightBorder
 )
 
+// Neo-brutal: warna datar tajam, garis tebal gelap/terang, tanpa nuansa lembut.
+private val BrutalLight = lightColorScheme(
+    primary = Color(0xFFFF5C8A),
+    onPrimary = Color(0xFF111111),
+    primaryContainer = Color(0xFFFFD93D),
+    onPrimaryContainer = Color(0xFF111111),
+    secondary = Color(0xFFFFD93D),
+    onSecondary = Color(0xFF111111),
+    secondaryContainer = Color(0xFFBDF0C8),
+    onSecondaryContainer = Color(0xFF111111),
+    tertiary = Color(0xFF4D96FF),
+    onTertiary = Color(0xFF111111),
+    background = Color(0xFFFFF4DC),
+    onBackground = Color(0xFF111111),
+    surface = Color(0xFFFFFFFF),
+    onSurface = Color(0xFF111111),
+    surfaceVariant = Color(0xFFFFE9A8),
+    onSurfaceVariant = Color(0xFF3B3B3B),
+    outline = Color(0xFF111111),
+    outlineVariant = Color(0xFF111111)
+)
+
+private val BrutalDark = darkColorScheme(
+    primary = Color(0xFFFFD93D),
+    onPrimary = Color(0xFF111111),
+    primaryContainer = Color(0xFFFFD93D),
+    onPrimaryContainer = Color(0xFF111111),
+    secondary = Color(0xFFFF6B9D),
+    onSecondary = Color(0xFF111111),
+    secondaryContainer = Color(0xFF3A3420),
+    onSecondaryContainer = Color(0xFFF7F3E8),
+    tertiary = Color(0xFF6BB8FF),
+    onTertiary = Color(0xFF111111),
+    background = Color(0xFF0E0E0E),
+    onBackground = Color(0xFFF7F3E8),
+    surface = Color(0xFF1A1A1A),
+    onSurface = Color(0xFFF7F3E8),
+    surfaceVariant = Color(0xFF2B2B2B),
+    onSurfaceVariant = Color(0xFFCFC9B8),
+    outline = Color(0xFFF7F3E8),
+    outlineVariant = Color(0xFF6E6A5C)
+)
+
+private val DefaultShapes = Shapes()
+private val BrutalShapes = Shapes(
+    extraSmall = RoundedCornerShape(2.dp),
+    small = RoundedCornerShape(4.dp),
+    medium = RoundedCornerShape(6.dp),
+    large = RoundedCornerShape(8.dp),
+    extraLarge = RoundedCornerShape(10.dp)
+)
+
+private val DefaultTypography = Typography()
+private val BrutalTypography = DefaultTypography.let { t ->
+    t.copy(
+        headlineLarge = t.headlineLarge.copy(fontWeight = FontWeight.Black),
+        headlineMedium = t.headlineMedium.copy(fontWeight = FontWeight.Black),
+        headlineSmall = t.headlineSmall.copy(fontWeight = FontWeight.Black),
+        titleLarge = t.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+        titleMedium = t.titleMedium.copy(fontWeight = FontWeight.Bold),
+        titleSmall = t.titleSmall.copy(fontWeight = FontWeight.Bold),
+        labelLarge = t.labelLarge.copy(fontWeight = FontWeight.Bold),
+        labelMedium = t.labelMedium.copy(fontWeight = FontWeight.Bold),
+        labelSmall = t.labelSmall.copy(fontWeight = FontWeight.Bold)
+    )
+}
+
+// Benar bila gaya Neo-brutal aktif; dipakai komponen yang perlu garis tebal dan bayangan keras.
+val LocalBrutal = staticCompositionLocalOf { false }
+
 @Composable
 fun NetaTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    brutal: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    MaterialTheme(
-        colorScheme = if (darkTheme) DarkScheme else LightScheme,
-        content = content
-    )
+    val scheme = when {
+        brutal && darkTheme -> BrutalDark
+        brutal -> BrutalLight
+        darkTheme -> DarkScheme
+        else -> LightScheme
+    }
+    CompositionLocalProvider(LocalBrutal provides brutal) {
+        MaterialTheme(
+            colorScheme = scheme,
+            shapes = if (brutal) BrutalShapes else DefaultShapes,
+            typography = if (brutal) BrutalTypography else DefaultTypography,
+            content = content
+        )
+    }
 }

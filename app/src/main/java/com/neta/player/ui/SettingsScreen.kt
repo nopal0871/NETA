@@ -54,6 +54,11 @@ fun SettingsScreen(onBack: () -> Unit) {
             Option("Dark", UiPrefs.theme == 2) { UiPrefs.chooseTheme(2) }
         }
 
+        Group("Style") {
+            Option("NETA", UiPrefs.style == 0) { UiPrefs.chooseStyle(0) }
+            Option("Neo-brutal", UiPrefs.style == 1) { UiPrefs.chooseStyle(1) }
+        }
+
         Group("Shelf size") {
             Option("Small (compact)", UiPrefs.shelfSize == 0) { UiPrefs.chooseShelfSize(0) }
             Option("Medium", UiPrefs.shelfSize == 1) { UiPrefs.chooseShelfSize(1) }

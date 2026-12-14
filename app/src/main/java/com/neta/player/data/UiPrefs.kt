@@ -17,6 +17,7 @@ object UiPrefs {
     private var prefs: SharedPreferences? = null
 
     var theme by mutableStateOf(0)
+    var style by mutableStateOf(0)
         private set
     var navBlur by mutableStateOf(NAV_BLUR)
         private set
@@ -50,6 +51,7 @@ object UiPrefs {
         val p = context.applicationContext.getSharedPreferences("ui", Context.MODE_PRIVATE)
         prefs = p
         theme = p.getInt("theme", 0)
+        style = p.getInt("style", 0)
         navBlur = p.getFloat("navBlurDp", NAV_BLUR)
         navDim = p.getFloat("navDim", NAV_DIM)
         miniBlur = p.getFloat("miniBlurDp", MINI_BLUR)
@@ -67,6 +69,12 @@ object UiPrefs {
     fun chooseTheme(value: Int) {
         theme = value
         prefs?.edit()?.putInt("theme", value)?.apply()
+    }
+
+    // Gaya tampilan: 0 = NETA, 1 = Neo-brutal.
+    fun chooseStyle(value: Int) {
+        style = value
+        prefs?.edit()?.putInt("style", value)?.apply()
     }
 
     fun chooseNavBlur(value: Float) {
