@@ -157,6 +157,8 @@ object UiPrefs {
         return "Wi-Fi " + name(qualityWifi) + " \u00B7 Data " + name(qualityData)
     }
 
+    fun crossfadeSummary(): String = if (crossfadeOn) "On \u00B7 $crossfadeSec s" else "Off"
+
     fun resetBars() {
         chooseNavBlur(NAV_BLUR)
         chooseNavDim(NAV_DIM)

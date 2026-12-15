@@ -28,6 +28,7 @@ fun ProfileScreen() {
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var showAudio by rememberSaveable { mutableStateOf(false) }
     var showPlayback by rememberSaveable { mutableStateOf(false) }
+    var showCrossfade by rememberSaveable { mutableStateOf(false) }
 
     BackHandler(enabled = showDeveloper) { showDeveloper = false }
     BackHandler(enabled = showSettings) { showSettings = false }
@@ -42,6 +43,8 @@ fun ProfileScreen() {
         AudioQualityScreen(onBack = { showAudio = false })
     } else if (showPlayback) {
         PlaybackScreen(onBack = { showPlayback = false })
+    } else if (showCrossfade) {
+        CrossfadeScreen(onBack = { showCrossfade = false })
     } else {
         Page("Profile") {
             Item("Appearance", com.neta.player.data.UiPrefs.summary()) {
@@ -52,6 +55,9 @@ fun ProfileScreen() {
             }
             Item("Playback", "Best part, audio quality badge") {
                 showPlayback = true
+            }
+            Item("Crossfade", com.neta.player.data.UiPrefs.crossfadeSummary()) {
+                showCrossfade = true
             }
             Item("About Developer", "Meet the maker of NETA") {
                 showDeveloper = true
