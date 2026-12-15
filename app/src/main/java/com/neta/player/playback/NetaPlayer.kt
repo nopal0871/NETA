@@ -298,6 +298,7 @@ object NetaPlayer {
 
                 override fun onIsPlayingChanged(playing: Boolean) {
                     isPlaying = playing
+                    if (playing) ensureCrossfadeLoop()
                     save()
                     if (playing) current?.let { LibraryStore.addHistory(it) }
                 }
@@ -526,9 +527,12 @@ object NetaPlayer {
         }
     }
 
-    private fun mediaSource(track: Track, stream: ExtractedStream): MediaSource =
-        ProgressiveMediaSource.Factory(sourceFactory(stream))
+    private fun mediaSource(track: Track, stream: ExtractedStream): MediaSource {
+        streams[track.videoId] = stream
+        if (streams.size > 8) streams.remove(streams.keys.first())
+        return ProgressiveMediaSource.Factory(sourceFactory(stream))
             .createMediaSource(mediaItem(track, stream.audioUrl))
+    }
 
     // Ambil stream lagu berikutnya selagi lagu sekarang masih diputar.
     private fun prepareNext() {
@@ -563,7 +567,130 @@ object NetaPlayer {
         }
     }
 
+    // ---- Crossfade ----
+    private val streams = LinkedHashMap<String, ExtractedStream>()
+    private var xJob: kotlinx.coroutines.Job? = null
+    private var tail: ExoPlayer? = null
+    private var tailTrackId: String? = null
+    private var fading = false
+    private var fadeLen = 0L
+    private var fadeElapsed = 0L
+    private var fadeLast = 0L
+
+    private fun tailSource(track: Track): MediaSource? {
+        com.neta.player.data.Downloads.fileFor(track.videoId)?.let { return localSource(track, it) }
+        val stream = streams[track.videoId] ?: return null
+        return mediaSource(track, stream)
+    }
+
+    private fun releaseTail() {
+        tail?.release()
+        tail = null
+        tailTrackId = null
+        if (fading) player?.volume = 1f
+        fading = false
+    }
+
+    private fun cancelCrossfade() {
+        if (tail != null || fading) releaseTail()
+    }
+
+    private fun ensureCrossfadeLoop() {
+        if (xJob?.isActive == true) return
+        xJob = scope.launch {
+            while (true) {
+                // Sakelar mati atau durasi 0 detik: tidak ada crossfade.
+                val sec = if (com.neta.player.data.UiPrefs.crossfadeOn) com.neta.player.data.UiPrefs.crossfadeSec else 0
+                val exo = player
+                if (sec <= 0 || exo == null) {
+                    if (!fading) cancelCrossfade()
+                    kotlinx.coroutines.delay(500)
+                    continue
+                }
+                if (fading) driveFade(exo) else crossfadeStep(exo, sec * 1000L)
+                kotlinx.coroutines.delay(if (fading) 33L else 100L)
+            }
+        }
+    }
+
+    private fun crossfadeStep(exo: ExoPlayer, fadeMs: Long) {
+        val track = current ?: return
+        val duration = exo.duration
+        val eligible = exo.isPlaying && duration != C.TIME_UNSET && duration > fadeMs * 3 &&
+            preparedId != null && exo.hasNextMediaItem() && !loading && error == null &&
+            !sleepAtTrackEnd && repeatMode != 2
+        if (!eligible) {
+            if (tail != null) {
+                tail?.release()
+                tail = null
+                tailTrackId = null
+            }
+            return
+        }
+        val remaining = duration - exo.currentPosition
+        if (remaining > fadeMs + 7000L) return
+        // Siapkan pemutar bantu: sisa lagu sekarang, ditahan di titik crossfade.
+        if (tail == null || tailTrackId != track.videoId) {
+            tail?.release()
+            tail = null
+            val context = appContext ?: return
+            val source = tailSource(track) ?: return
+            val helper = ExoPlayer.Builder(context).build()
+            helper.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                    .build(),
+                false
+            )
+            helper.setMediaSource(source)
+            helper.prepare()
+            helper.seekTo(maxOf(0L, duration - fadeMs))
+            helper.playWhenReady = false
+            tail = helper
+            tailTrackId = track.videoId
+            return
+        }
+        val helper = tail ?: return
+        if (remaining <= fadeMs && remaining >= 1000L && helper.playbackState == Player.STATE_READY) {
+            // Mulai: lagu berikutnya naik, sisa lagu sekarang turun.
+            if (exo.currentPosition - helper.currentPosition > 120L) helper.seekTo(exo.currentPosition)
+            helper.volume = 1f
+            helper.play()
+            fadeLen = remaining
+            fadeElapsed = 0L
+            fadeLast = android.os.SystemClock.elapsedRealtime()
+            fading = true
+            exo.volume = 0f
+            exo.seekToNextMediaItem()
+            exo.play()
+        }
+    }
+
+    private fun driveFade(exo: ExoPlayer) {
+        val helper = tail
+        if (helper == null) {
+            fading = false
+            exo.volume = 1f
+            return
+        }
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (exo.isPlaying) fadeElapsed += now - fadeLast
+        fadeLast = now
+        val t = (fadeElapsed / fadeLen.toFloat()).coerceIn(0f, 1f)
+        if (exo.isPlaying) {
+            if (!helper.isPlaying) helper.play()
+        } else {
+            helper.pause()
+        }
+        val angle = t * (Math.PI / 2).toFloat()
+        exo.volume = kotlin.math.sin(angle)
+        helper.volume = kotlin.math.cos(angle)
+        if (t >= 1f || helper.playbackState == Player.STATE_ENDED) releaseTail()
+    }
+
     private fun clearPrepared() {
+        cancelCrossfade()
         prefetchJob?.cancel()
         preparedId = null
         val exo = player ?: return

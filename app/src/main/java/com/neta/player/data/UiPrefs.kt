@@ -44,6 +44,8 @@ object UiPrefs {
     // Posisi lirik: 0 kiri, 1 tengah, 2 kanan.
     var lyricsAlign by mutableStateOf(0)
     var lyricsStyle by mutableStateOf(0)
+    var crossfadeOn by mutableStateOf(false)
+    var crossfadeSec by mutableStateOf(5)
         private set
 
     fun init(context: Context) {
@@ -64,6 +66,8 @@ object UiPrefs {
         showQuality = p.getBoolean("showQuality", true)
         lyricsAlign = p.getInt("lyricsAlign", 0)
         lyricsStyle = p.getInt("lyricsStyle", 0)
+        crossfadeOn = p.getBoolean("crossfadeOn", false)
+        crossfadeSec = p.getInt("crossfadeSec", 5)
     }
 
     fun chooseTheme(value: Int) {
@@ -135,6 +139,17 @@ object UiPrefs {
     fun chooseLyricsStyle(value: Int) {
         lyricsStyle = value
         prefs?.edit()?.putInt("lyricsStyle", value)?.apply()
+    }
+
+    // Crossfade: sakelar dan durasi (0-10 detik) disimpan terpisah.
+    fun chooseCrossfadeOn(value: Boolean) {
+        crossfadeOn = value
+        prefs?.edit()?.putBoolean("crossfadeOn", value)?.apply()
+    }
+
+    fun chooseCrossfadeSec(value: Int) {
+        crossfadeSec = value
+        prefs?.edit()?.putInt("crossfadeSec", value)?.apply()
     }
 
     fun qualitySummary(): String {
