@@ -52,10 +52,11 @@ private fun GlassCircle(
 ) {
     val colors = MaterialTheme.colorScheme
     val blurDp = com.neta.player.data.UiPrefs.navBlur
-    val dim = com.neta.player.data.UiPrefs.navDim
+    val dim = if (com.neta.player.ui.theme.LocalBrutal.current) 1f else com.neta.player.data.UiPrefs.navDim
     Box(
         modifier = Modifier
             .size(56.dp)
+            .brutal(androidx.compose.foundation.shape.CircleShape)
             .drawBackdrop(
                 backdrop = backdrop,
                 shape = { androidx.compose.foundation.shape.CircleShape },
