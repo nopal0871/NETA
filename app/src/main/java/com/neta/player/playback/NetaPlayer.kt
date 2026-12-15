@@ -270,7 +270,13 @@ object NetaPlayer {
         )
     }
 
+    // Buffer sampai 4 menit: satu lagu terisi penuh cepat, sehingga lagu berikutnya mulai dimuat lebih awal.
+    private fun deepBuffer() = androidx.media3.exoplayer.DefaultLoadControl.Builder()
+        .setBufferDurationsMs(30_000, 240_000, 2_500, 5_000)
+        .build()
+
     internal fun exo(context: Context): ExoPlayer = player ?: ExoPlayer.Builder(context.applicationContext)
+        .setLoadControl(deepBuffer())
         .build()
         .also { created ->
             LibraryStore.init(context)
@@ -576,6 +582,7 @@ object NetaPlayer {
     private var fadeLen = 0L
     private var fadeElapsed = 0L
     private var fadeLast = 0L
+    private var preloadUs = 0L
 
     private fun tailSource(track: Track): MediaSource? {
         com.neta.player.data.Downloads.fileFor(track.videoId)?.let { return localSource(track, it) }
@@ -606,6 +613,11 @@ object NetaPlayer {
                     if (!fading) cancelCrossfade()
                     kotlinx.coroutines.delay(500)
                     continue
+                }
+                val wantUs = (sec + 8) * 1_000_000L
+                if (preloadUs != wantUs) {
+                    preloadUs = wantUs
+                    exo.preloadConfiguration = ExoPlayer.PreloadConfiguration(wantUs)
                 }
                 if (fading) driveFade(exo) else crossfadeStep(exo, sec * 1000L)
                 kotlinx.coroutines.delay(if (fading) 33L else 100L)
@@ -675,14 +687,10 @@ object NetaPlayer {
             return
         }
         val now = android.os.SystemClock.elapsedRealtime()
-        if (exo.isPlaying) fadeElapsed += now - fadeLast
+        if (exo.playWhenReady) fadeElapsed += now - fadeLast
         fadeLast = now
         val t = (fadeElapsed / fadeLen.toFloat()).coerceIn(0f, 1f)
-        if (exo.isPlaying) {
-            if (!helper.isPlaying) helper.play()
-        } else {
-            helper.pause()
-        }
+        if (exo.playWhenReady) helper.play() else helper.pause()
         val angle = t * (Math.PI / 2).toFloat()
         exo.volume = kotlin.math.sin(angle)
         helper.volume = kotlin.math.cos(angle)
