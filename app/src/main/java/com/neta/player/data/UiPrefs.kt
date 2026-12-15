@@ -46,6 +46,7 @@ object UiPrefs {
     var lyricsStyle by mutableStateOf(0)
     var crossfadeOn by mutableStateOf(false)
     var crossfadeSec by mutableStateOf(5)
+    var crossfadeStyle by mutableStateOf(0) // 0 = Fade, 1 = Sweep
         private set
 
     fun init(context: Context) {
@@ -68,6 +69,7 @@ object UiPrefs {
         lyricsStyle = p.getInt("lyricsStyle", 0)
         crossfadeOn = p.getBoolean("crossfadeOn", false)
         crossfadeSec = p.getInt("crossfadeSec", 5)
+        crossfadeStyle = p.getInt("crossfadeStyle", 0)
     }
 
     fun chooseTheme(value: Int) {
@@ -145,6 +147,11 @@ object UiPrefs {
     fun chooseCrossfadeOn(value: Boolean) {
         crossfadeOn = value
         prefs?.edit()?.putBoolean("crossfadeOn", value)?.apply()
+    }
+
+    fun chooseCrossfadeStyle(value: Int) {
+        crossfadeStyle = value
+        prefs?.edit()?.putInt("crossfadeStyle", value)?.apply()
     }
 
     fun chooseCrossfadeSec(value: Int) {

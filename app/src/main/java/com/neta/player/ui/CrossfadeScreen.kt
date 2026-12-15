@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -75,6 +76,29 @@ internal fun CrossfadeScreen(onBack: () -> Unit) {
                 steps = 9,
                 enabled = on
             )
+        }
+
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Style", style = MaterialTheme.typography.titleMedium)
+            listOf(
+                0 to ("Fade" to "Volume fades smoothly between songs"),
+                1 to ("Sweep" to "The old song dims through a filter as the new one comes in")
+            ).forEach { (id, text) ->
+                Row(
+                    Modifier.fillMaxWidth().clickable(enabled = on) { UiPrefs.chooseCrossfadeStyle(id) },
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RadioButton(selected = UiPrefs.crossfadeStyle == id, onClick = null, enabled = on)
+                    Column(Modifier.padding(start = 8.dp)) {
+                        Text(text.first, style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            text.second,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
         }
 
         Text(

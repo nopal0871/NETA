@@ -275,6 +275,22 @@ object NetaPlayer {
         .setBufferDurationsMs(30_000, 240_000, 2_500, 5_000)
         .build()
 
+    private val sweeps = java.util.WeakHashMap<ExoPlayer, SweepFilter>()
+
+    // Pemutar dengan filter Sweep di audio sink; selain itu sama seperti bawaan.
+    private fun sweepRenderers(context: Context, sweep: SweepFilter): androidx.media3.exoplayer.RenderersFactory =
+        object : androidx.media3.exoplayer.DefaultRenderersFactory(context) {
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean
+            ): androidx.media3.exoplayer.audio.AudioSink =
+                androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setAudioProcessors(arrayOf<androidx.media3.common.audio.AudioProcessor>(sweep))
+                    .build()
+        }
+
     private val musicAttributes = AudioAttributes.Builder()
         .setUsage(C.USAGE_MEDIA)
         .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
@@ -282,9 +298,11 @@ object NetaPlayer {
 
     // Pemutar dibuat sama persis; hanya yang aktif (player) yang boleh mengubah status aplikasi.
     private fun buildPlayer(context: Context, focus: Boolean): ExoPlayer {
-        val created = ExoPlayer.Builder(context.applicationContext)
+        val sweep = SweepFilter()
+        val created = ExoPlayer.Builder(context.applicationContext, sweepRenderers(context.applicationContext, sweep))
             .setLoadControl(deepBuffer())
             .build()
+        sweeps[created] = sweep
         created.setAudioAttributes(musicAttributes, focus)
         created.setHandleAudioBecomingNoisy(true)
         created.setWakeMode(C.WAKE_MODE_NETWORK)
@@ -615,7 +633,10 @@ object NetaPlayer {
         outgoing = null
         standby = null
         standbyTrackId = null
-        if (fading) player?.volume = 1f
+        if (fading) {
+            player?.volume = 1f
+            player?.let { sweeps[it]?.cutoffHz = 0f }
+        }
         fading = false
         swapped = false
     }
@@ -744,6 +765,12 @@ object NetaPlayer {
         val angle = t * (kotlin.math.PI / 2).toFloat()
         inP.volume = kotlin.math.sin(angle)
         outP.volume = kotlin.math.cos(angle)
+        if (com.neta.player.data.UiPrefs.crossfadeStyle == 1) {
+            // Lagu lama meredup lewat low-pass: dari 18 kHz turun ke 400 Hz.
+            sweeps[outP]?.cutoffHz = 18000f * kotlin.math.exp(t * kotlin.math.ln(400f / 18000f))
+        } else {
+            sweeps[outP]?.cutoffHz = 0f
+        }
         if (t >= 1f) endFade()
     }
 
