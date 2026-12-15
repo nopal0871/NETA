@@ -11,6 +11,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
+        instance = this
         val openApp = PendingIntent.getActivity(
             this,
             0,
@@ -22,9 +23,20 @@ class PlaybackService : MediaSessionService() {
             .build()
     }
 
+    companion object {
+        @Volatile private var instance: PlaybackService? = null
+
+        // Dipanggil saat crossfade menukar pemutar aktif.
+        fun moveSession(player: androidx.media3.common.Player) {
+            val s = instance?.session ?: return
+            s.player = QueuePlayer(player)
+        }
+    }
+
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
 
     override fun onDestroy() {
+        instance = null
         session?.release()
         session = null
         super.onDestroy()

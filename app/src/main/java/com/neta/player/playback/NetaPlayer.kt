@@ -275,47 +275,57 @@ object NetaPlayer {
         .setBufferDurationsMs(30_000, 240_000, 2_500, 5_000)
         .build()
 
-    internal fun exo(context: Context): ExoPlayer = player ?: ExoPlayer.Builder(context.applicationContext)
-        .setLoadControl(deepBuffer())
+    private val musicAttributes = AudioAttributes.Builder()
+        .setUsage(C.USAGE_MEDIA)
+        .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
         .build()
-        .also { created ->
-            LibraryStore.init(context)
-            val attributes = AudioAttributes.Builder()
-                .setUsage(C.USAGE_MEDIA)
-                .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-                .build()
-            created.setAudioAttributes(attributes, true)
-            created.setHandleAudioBecomingNoisy(true)
-            created.setWakeMode(C.WAKE_MODE_NETWORK)
-            created.addListener(object : Player.Listener {
-                override fun onPlaybackStateChanged(playbackState: Int) {
-                    if (playbackState == Player.STATE_ENDED) {
-                        if (sleepAtTrackEnd) finishSleep(pause = false) else next()
-                    }
-                }
 
-                override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                    if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED &&
-                        mediaItem?.mediaId == preparedId
-                    ) {
-                        advanced()
-                    }
+    // Pemutar dibuat sama persis; hanya yang aktif (player) yang boleh mengubah status aplikasi.
+    private fun buildPlayer(context: Context, focus: Boolean): ExoPlayer {
+        val created = ExoPlayer.Builder(context.applicationContext)
+            .setLoadControl(deepBuffer())
+            .build()
+        created.setAudioAttributes(musicAttributes, focus)
+        created.setHandleAudioBecomingNoisy(true)
+        created.setWakeMode(C.WAKE_MODE_NETWORK)
+        created.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (created !== player) return
+                if (playbackState == Player.STATE_ENDED) {
+                    if (sleepAtTrackEnd) finishSleep(pause = false) else next()
                 }
+            }
 
-                override fun onIsPlayingChanged(playing: Boolean) {
-                    isPlaying = playing
-                    if (playing) ensureCrossfadeLoop()
-                    save()
-                    if (playing) current?.let { LibraryStore.addHistory(it) }
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                if (created !== player) return
+                if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED &&
+                    mediaItem?.mediaId == preparedId
+                ) {
+                    advanced()
                 }
+            }
 
-                override fun onPlayerError(e: PlaybackException) {
-                    error = "Playback: ${e.errorCodeName}"
-                    offline = appContext?.let { !isOnline(it) } ?: false
-                }
-            })
-            player = created
-        }
+            override fun onIsPlayingChanged(playing: Boolean) {
+                if (created !== player) return
+                isPlaying = playing
+                if (playing) ensureCrossfadeLoop()
+                save()
+                if (playing) current?.let { LibraryStore.addHistory(it) }
+            }
+
+            override fun onPlayerError(e: PlaybackException) {
+                if (created !== player) return
+                error = "Playback: ${e.errorCodeName}"
+                offline = appContext?.let { !isOnline(it) } ?: false
+            }
+        })
+        return created
+    }
+
+    internal fun exo(context: Context): ExoPlayer = player ?: buildPlayer(context, true).also {
+        LibraryStore.init(context)
+        player = it
+    }
 
     // ---- Sleep timer ----
     // sleepEndsAt: waktu habis (elapsedRealtime), 0 = tidak ada timer menit.
@@ -513,6 +523,7 @@ object NetaPlayer {
     private fun currentIndex() = queue.indexOfFirst { it.videoId == current?.videoId }
 
     private fun step(delta: Int) {
+        cancelCrossfade()
         val context = appContext ?: return
         val index = currentIndex()
         if (index < 0) return
@@ -573,128 +584,175 @@ object NetaPlayer {
         }
     }
 
-    // ---- Crossfade ----
+    // ---- Crossfade (dua pemutar) ----
+    // Lagu lama terus diputar di pemutarnya sendiri. Lagu berikutnya disiapkan di pemutar kedua,
+    // volumenya dinaikkan, dan di tengah fade pemutar aktif ditukar. Tidak ada seek atau serah terima audio.
     private val streams = LinkedHashMap<String, ExtractedStream>()
     private var xJob: kotlinx.coroutines.Job? = null
-    private var tail: ExoPlayer? = null
-    private var tailTrackId: String? = null
+    private var standby: ExoPlayer? = null
+    private var standbyTrackId: String? = null
+    private var outgoing: ExoPlayer? = null
     private var fading = false
+    private var swapped = false
     private var fadeLen = 0L
     private var fadeElapsed = 0L
     private var fadeLast = 0L
-    private var preloadUs = 0L
 
-    private fun tailSource(track: Track): MediaSource? {
+    private fun incomingSource(track: Track): MediaSource? {
         com.neta.player.data.Downloads.fileFor(track.videoId)?.let { return localSource(track, it) }
         val stream = streams[track.videoId] ?: return null
         return mediaSource(track, stream)
     }
 
-    private fun releaseTail() {
-        tail?.release()
-        tail = null
-        tailTrackId = null
-        if (fading) player?.volume = 1f
-        fading = false
+    private fun releaseStandby() {
+        standby?.release()
+        standby = null
+        standbyTrackId = null
     }
 
     private fun cancelCrossfade() {
-        if (tail != null || fading) releaseTail()
+        if (fading && swapped) outgoing?.release() else standby?.release()
+        outgoing = null
+        standby = null
+        standbyTrackId = null
+        if (fading) player?.volume = 1f
+        fading = false
+        swapped = false
+    }
+
+    private fun sleepBlocksFade(fadeMs: Long): Boolean {
+        if (sleepEndsAt == 0L || sleepFinishSong) return false
+        return sleepEndsAt - android.os.SystemClock.elapsedRealtime() < fadeMs + 20_000L
     }
 
     private fun ensureCrossfadeLoop() {
         if (xJob?.isActive == true) return
         xJob = scope.launch {
             while (true) {
+                kotlinx.coroutines.delay(if (fading) 40L else 500L)
+                val exo = player ?: continue
+                if (!fading && !exo.isPlaying) {
+                    xJob = null
+                    return@launch
+                }
                 // Sakelar mati atau durasi 0 detik: tidak ada crossfade.
                 val sec = if (com.neta.player.data.UiPrefs.crossfadeOn) com.neta.player.data.UiPrefs.crossfadeSec else 0
-                val exo = player
-                if (sec <= 0 || exo == null) {
-                    if (!fading) cancelCrossfade()
-                    kotlinx.coroutines.delay(500)
+                if (sec <= 0 && !fading) {
+                    cancelCrossfade()
                     continue
                 }
-                val wantUs = (sec + 8) * 1_000_000L
-                if (preloadUs != wantUs) {
-                    preloadUs = wantUs
-                    exo.preloadConfiguration = ExoPlayer.PreloadConfiguration(wantUs)
-                }
                 if (fading) driveFade(exo) else crossfadeStep(exo, sec * 1000L)
-                kotlinx.coroutines.delay(if (fading) 33L else 100L)
             }
         }
     }
 
     private fun crossfadeStep(exo: ExoPlayer, fadeMs: Long) {
-        val track = current ?: return
+        if (!exo.isPlaying) return
+        val nextId = preparedId
         val duration = exo.duration
-        val eligible = exo.isPlaying && duration != C.TIME_UNSET && duration > fadeMs * 3 &&
-            preparedId != null && exo.hasNextMediaItem() && !loading && error == null &&
-            !sleepAtTrackEnd && repeatMode != 2
-        if (!eligible) {
-            if (tail != null) {
-                tail?.release()
-                tail = null
-                tailTrackId = null
-            }
+        val next = if (nextId == null) null else queue.firstOrNull { it.videoId == nextId }
+        val eligible = next != null && duration != C.TIME_UNSET && duration > fadeMs * 3 &&
+            exo.hasNextMediaItem() && !loading && error == null &&
+            !sleepAtTrackEnd && repeatMode != 2 && !sleepBlocksFade(fadeMs)
+        if (!eligible || next == null) {
+            releaseStandby()
             return
         }
         val remaining = duration - exo.currentPosition
-        if (remaining > fadeMs + 7000L) return
-        // Siapkan pemutar bantu: sisa lagu sekarang, ditahan di titik crossfade.
-        if (tail == null || tailTrackId != track.videoId) {
-            tail?.release()
-            tail = null
-            val context = appContext ?: return
-            val source = tailSource(track) ?: return
-            val helper = ExoPlayer.Builder(context).build()
-            helper.setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(C.USAGE_MEDIA)
-                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-                    .build(),
-                false
-            )
-            helper.setMediaSource(source)
-            helper.prepare()
-            helper.seekTo(maxOf(0L, duration - fadeMs))
-            helper.playWhenReady = false
-            tail = helper
-            tailTrackId = track.videoId
+        if (remaining > fadeMs + 15_000L) {
+            releaseStandby()
             return
         }
-        val helper = tail ?: return
-        if (remaining <= fadeMs && remaining >= 1000L && helper.playbackState == Player.STATE_READY) {
-            // Mulai: lagu berikutnya naik, sisa lagu sekarang turun.
-            if (exo.currentPosition - helper.currentPosition > 120L) helper.seekTo(exo.currentPosition)
-            helper.volume = 1f
-            helper.play()
+        val inP = standby
+        if (inP == null || standbyTrackId != next.videoId) {
+            // Siapkan lagu masuk: dimuat, dijeda di posisi 0, volume 0.
+            releaseStandby()
+            val context = appContext ?: return
+            val source = incomingSource(next) ?: return
+            val created = buildPlayer(context, false)
+            created.volume = 0f
+            created.setMediaSource(source)
+            created.playWhenReady = false
+            created.prepare()
+            standby = created
+            standbyTrackId = next.videoId
+            return
+        }
+        if (remaining <= fadeMs && remaining >= 1000L && inP.playbackState == Player.STATE_READY) {
             fadeLen = remaining
             fadeElapsed = 0L
             fadeLast = android.os.SystemClock.elapsedRealtime()
+            swapped = false
             fading = true
-            exo.volume = 0f
-            exo.seekToNextMediaItem()
-            exo.play()
+            inP.volume = 0f
+            inP.play()
         }
     }
 
+    private fun swapToIncoming(outP: ExoPlayer, inP: ExoPlayer, track: Track) {
+        // Audio focus hanya dipegang pemutar aktif.
+        outP.setAudioAttributes(musicAttributes, false)
+        inP.setAudioAttributes(musicAttributes, true)
+        // Lagu lama tidak boleh lanjut sendiri ke item berikutnya.
+        if (outP.mediaItemCount > 1) outP.removeMediaItems(1, outP.mediaItemCount)
+        prefetchJob?.cancel()
+        preparedId = null
+        player = inP
+        outgoing = outP
+        standby = null
+        standbyTrackId = null
+        current = track
+        LibraryStore.addHistory(track)
+        PlaybackService.moveSession(inP)
+        if (currentIndex() >= queue.size - 3) refill()
+        prepareNext()
+    }
+
     private fun driveFade(exo: ExoPlayer) {
-        val helper = tail
-        if (helper == null) {
-            fading = false
-            exo.volume = 1f
+        val inP = if (swapped) exo else standby
+        val outP = if (swapped) outgoing else exo
+        if (inP == null || outP == null) {
+            cancelCrossfade()
             return
         }
+        if (!swapped) {
+            val remaining = exo.duration - exo.currentPosition
+            // Posisi digeser mundur, atau lagu masuk gagal dimuat: batalkan.
+            if (inP.playerError != null || remaining > fadeLen + 1500L) {
+                cancelCrossfade()
+                return
+            }
+        }
         val now = android.os.SystemClock.elapsedRealtime()
-        if (exo.playWhenReady) fadeElapsed += now - fadeLast
+        val dt = now - fadeLast
         fadeLast = now
+        // Jeda/lanjut dari pengguna berlaku untuk kedua pemutar.
+        val want = exo.playWhenReady
+        val other = if (swapped) outP else inP
+        if (other.playWhenReady != want) other.playWhenReady = want
+        if (want) fadeElapsed += dt
         val t = (fadeElapsed / fadeLen.toFloat()).coerceIn(0f, 1f)
-        if (exo.playWhenReady) helper.play() else helper.pause()
-        val angle = t * (Math.PI / 2).toFloat()
-        exo.volume = kotlin.math.sin(angle)
-        helper.volume = kotlin.math.cos(angle)
-        if (t >= 1f || helper.playbackState == Player.STATE_ENDED) releaseTail()
+        if (!swapped && t >= 0.5f) {
+            val track = queue.firstOrNull { it.videoId == standbyTrackId }
+            if (track == null) {
+                cancelCrossfade()
+                return
+            }
+            swapped = true
+            swapToIncoming(outP, inP, track)
+        }
+        val angle = t * (kotlin.math.PI / 2).toFloat()
+        inP.volume = kotlin.math.sin(angle)
+        outP.volume = kotlin.math.cos(angle)
+        if (t >= 1f) endFade()
+    }
+
+    private fun endFade() {
+        outgoing?.release()
+        outgoing = null
+        fading = false
+        swapped = false
+        player?.volume = 1f
     }
 
     private fun clearPrepared() {
