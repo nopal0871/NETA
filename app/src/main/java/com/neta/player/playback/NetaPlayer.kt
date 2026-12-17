@@ -310,12 +310,14 @@ object NetaPlayer {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (created !== player) return
                 if (playbackState == Player.STATE_ENDED) {
+                    dbg("ENDED track=${current?.videoId} prepared=$preparedId items=${created.mediaItemCount} pos=${created.currentPosition} dur=${created.duration}")
                     if (sleepAtTrackEnd) finishSleep(pause = false) else next()
                 }
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 if (created !== player) return
+                dbg("transition reason=$reason media=${mediaItem?.mediaId} current=${current?.videoId} prepared=$preparedId")
                 if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED &&
                     mediaItem?.mediaId == preparedId
                 ) {
@@ -326,13 +328,20 @@ object NetaPlayer {
             override fun onIsPlayingChanged(playing: Boolean) {
                 if (created !== player) return
                 isPlaying = playing
+                dbg("isPlaying=$playing state=${created.playbackState} pos=${created.currentPosition}")
                 if (playing) ensureCrossfadeLoop()
                 save()
                 if (playing) current?.let { LibraryStore.addHistory(it) }
             }
 
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (created !== player) return
+                dbg("playWhenReady=$playWhenReady reason=$reason state=${created.playbackState}")
+            }
+
             override fun onPlayerError(e: PlaybackException) {
                 if (created !== player) return
+                dbg("error ${e.errorCodeName}")
                 error = "Playback: ${e.errorCodeName}"
                 offline = appContext?.let { !isOnline(it) } ?: false
             }
@@ -417,10 +426,14 @@ object NetaPlayer {
         appContext = context.applicationContext
         com.neta.player.data.Downloads.init(context)
         if (current?.videoId == track.videoId && error == null && restoredPos == null) {
-            if (!loading) toggle()
+            if (!loading) {
+                dbg("play: lagu sama -> toggle, track=${track.videoId}")
+                toggle()
+            }
             return
         }
         connectSession(context.applicationContext)
+        dbg("play: ${track.videoId} current=${current?.videoId} prepared=$preparedId")
         job?.cancel()
         if (exo.isPlaying) exo.pause()
         clearPrepared()
@@ -517,7 +530,10 @@ object NetaPlayer {
         play(context, first)
     }
 
-    fun next() = step(1)
+    fun next() {
+        dbg("next()")
+        step(1)
+    }
 
     fun previous() {
         if (currentIndex() > 0) step(-1) else player?.seekTo(0)
@@ -541,6 +557,7 @@ object NetaPlayer {
     private fun currentIndex() = queue.indexOfFirst { it.videoId == current?.videoId }
 
     private fun step(delta: Int) {
+        dbg("step($delta) cur=${current?.videoId} idx=${currentIndex()} size=${queue.size} prepared=$preparedId loading=$loading error=$error")
         cancelCrossfade()
         val context = appContext ?: return
         val index = currentIndex()
@@ -596,6 +613,7 @@ object NetaPlayer {
                 return@launch // Dicoba lagi saat lagu sekarang selesai.
             }
             if (current?.videoId != seed.videoId || exo.mediaItemCount != 1) return@launch
+            dbg("prepareNext: add ${target.videoId} after ${seed.videoId} state=${exo.playbackState}")
             exo.addMediaSource(mediaSource(target, stream))
             infoById[target.videoId] = describe(stream)
             preparedId = target.videoId
@@ -792,6 +810,7 @@ object NetaPlayer {
 
     private fun advanced() {
         val track = queue.firstOrNull { it.videoId == preparedId } ?: return
+        dbg("advanced -> ${track.videoId}")
         preparedId = null
         current = track
         LibraryStore.addHistory(track)
@@ -825,6 +844,7 @@ object NetaPlayer {
                         ids.add(it.videoId) && titles.add(titleKey(it))
                 }
                 .take(limit)
+            dbg("refill: radio=${more.size} added=${added.size} advance=$advance seed=${seed.videoId}")
             topUp = 0
             if (limit != Int.MAX_VALUE) replacementIds = replacementIds + added.map { it.videoId }
             autoIds = autoIds + added.map { it.videoId }
@@ -836,6 +856,38 @@ object NetaPlayer {
             }
             prepareNext()
         }
+    }
+
+    // ---- Log diagnosa (hanya mencatat, tidak mengubah perilaku) ----
+    private val logFormat = java.text.SimpleDateFormat("MM-dd HH:mm:ss.SSS", java.util.Locale.US)
+
+    internal fun dbg(msg: String) {
+        val caller = Throwable().stackTrace.drop(1).take(5).joinToString("<") { it.methodName }
+        val line = logFormat.format(java.util.Date()) + " " + msg + " [" + caller + "]"
+        android.util.Log.d("NetaLog", line)
+        val c = appContext ?: return
+        try {
+            val f = java.io.File(c.filesDir, "playback.log")
+            if (f.length() > 200_000L) f.delete()
+            f.appendText(line + "\n")
+        } catch (_: Exception) {
+        }
+    }
+
+    fun shareLog() {
+        val c = appContext ?: return
+        val text = try {
+            java.io.File(c.filesDir, "playback.log").readLines().takeLast(300).joinToString("\n")
+        } catch (e: Exception) {
+            ""
+        }.ifEmpty { "(log kosong)" }
+        val send = android.content.Intent(android.content.Intent.ACTION_SEND)
+            .setType("text/plain")
+            .putExtra(android.content.Intent.EXTRA_TEXT, text)
+        c.startActivity(
+            android.content.Intent.createChooser(send, "Share log")
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
     }
 
     fun position(): Long = player?.currentPosition ?: 0L
@@ -937,7 +989,10 @@ object NetaPlayer {
 
     fun toggle() {
         val exo = player ?: return
-        if (exo.playbackState == Player.STATE_ENDED) exo.seekTo(0)
+        if (exo.playbackState == Player.STATE_ENDED) {
+            dbg("toggle: ENDED -> seekTo(0) track=${current?.videoId}")
+            exo.seekTo(0)
+        }
         if (exo.isPlaying) exo.pause() else exo.play()
     }
 

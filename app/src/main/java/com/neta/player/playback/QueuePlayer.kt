@@ -21,6 +21,11 @@ class QueuePlayer(player: Player) : ForwardingSimpleBasePlayer(player) {
         return state.buildUpon().setAvailableCommands(commands).build()
     }
 
+    override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
+        NetaPlayer.dbg("session: setPlayWhenReady=$playWhenReady")
+        return super.handleSetPlayWhenReady(playWhenReady)
+    }
+
     override fun handleSeek(mediaItemIndex: Int, positionMs: Long, seekCommand: Int): ListenableFuture<*> {
         when (seekCommand) {
             Player.COMMAND_SEEK_TO_NEXT,

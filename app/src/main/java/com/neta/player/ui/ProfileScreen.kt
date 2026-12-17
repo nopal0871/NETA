@@ -59,6 +59,9 @@ fun ProfileScreen() {
             Item("Crossfade", com.neta.player.data.UiPrefs.crossfadeSummary()) {
                 showCrossfade = true
             }
+            Item("Playback log", "Share events to track the repeat bug") {
+                com.neta.player.playback.NetaPlayer.shareLog()
+            }
             Item("About Developer", "Meet the maker of NETA") {
                 showDeveloper = true
             }
