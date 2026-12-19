@@ -175,6 +175,8 @@ private fun LyricsList(lyrics: Lyrics) {
     val align = UiPrefs.lyricsAlign
     if (entries.isEmpty()) PlainList(lyrics, align)
     else if (UiPrefs.lyricsStyle == 1) RevealList(lyrics, entries, align)
+    else if (UiPrefs.lyricsStyle == 2) FocusList(lyrics, entries, align)
+    else if (UiPrefs.lyricsStyle == 3) CardList(lyrics, entries, align)
     else SyncedList(lyrics, entries, align)
 }
 
