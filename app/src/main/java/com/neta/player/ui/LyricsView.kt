@@ -176,7 +176,8 @@ private fun LyricsList(lyrics: Lyrics) {
     if (entries.isEmpty()) PlainList(lyrics, align)
     else if (UiPrefs.lyricsStyle == 1) RevealList(lyrics, entries, align)
     else if (UiPrefs.lyricsStyle == 2) FocusList(lyrics, entries, align)
-    else if (UiPrefs.lyricsStyle == 3) CardList(lyrics, entries, align)
+    else if (UiPrefs.lyricsStyle == 3) StageList(lyrics, entries, align)
+    else if (UiPrefs.lyricsStyle == 4) BounceList(lyrics, entries, align)
     else SyncedList(lyrics, entries, align)
 }
 

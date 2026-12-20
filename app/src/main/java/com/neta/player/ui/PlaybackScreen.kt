@@ -55,7 +55,8 @@ fun PlaybackScreen(onBack: () -> Unit) {
             AlignRow("Classic", UiPrefs.lyricsStyle == 0) { UiPrefs.chooseLyricsStyle(0) }
             AlignRow("Reveal", UiPrefs.lyricsStyle == 1) { UiPrefs.chooseLyricsStyle(1) }
             AlignRow("Focus", UiPrefs.lyricsStyle == 2) { UiPrefs.chooseLyricsStyle(2) }
-            AlignRow("Card", UiPrefs.lyricsStyle == 3) { UiPrefs.chooseLyricsStyle(3) }
+            AlignRow("Stage", UiPrefs.lyricsStyle == 3) { UiPrefs.chooseLyricsStyle(3) }
+            AlignRow("Bounce", UiPrefs.lyricsStyle == 4) { UiPrefs.chooseLyricsStyle(4) }
         }
     }
 }
