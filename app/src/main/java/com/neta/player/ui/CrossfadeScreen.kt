@@ -13,6 +13,13 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,7 +35,7 @@ internal fun CrossfadeScreen(onBack: () -> Unit) {
     val on = UiPrefs.crossfadeOn
     val seconds = UiPrefs.crossfadeSec
     Column(
-        Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 16.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -64,7 +71,7 @@ internal fun CrossfadeScreen(onBack: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Duration", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                 Text(
-                    if (seconds == 0) "0 s (no overlap)" else "$seconds s",
+                    if (UiPrefs.crossfadeStyle == 2) "10 s (fixed for now)" else if (seconds == 0) "0 s (no overlap)" else "$seconds s",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -74,7 +81,7 @@ internal fun CrossfadeScreen(onBack: () -> Unit) {
                 onValueChange = { UiPrefs.chooseCrossfadeSec(it.roundToInt()) },
                 valueRange = 0f..10f,
                 steps = 9,
-                enabled = on
+                enabled = on && UiPrefs.crossfadeStyle != 2
             )
         }
 
@@ -82,7 +89,8 @@ internal fun CrossfadeScreen(onBack: () -> Unit) {
             Text("Style", style = MaterialTheme.typography.titleMedium)
             listOf(
                 0 to ("Fade" to "Volume fades smoothly between songs"),
-                1 to ("Sweep" to "The old song dims through a filter as the new one comes in")
+                1 to ("Sweep" to "The old song dims through a filter as the new one comes in"),
+                2 to ("Curve crossfade" to "Choose the fade shape and preview the transition. Fixed at 10 s for now")
             ).forEach { (id, text) ->
                 Row(
                     Modifier.fillMaxWidth().clickable(enabled = on) { UiPrefs.chooseCrossfadeStyle(id) },
@@ -96,6 +104,59 @@ internal fun CrossfadeScreen(onBack: () -> Unit) {
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
+                }
+            }
+        }
+
+        if (UiPrefs.crossfadeStyle == 2) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Curve", style = MaterialTheme.typography.titleMedium)
+                val outColor = MaterialTheme.colorScheme.onSurfaceVariant
+                val inColor = MaterialTheme.colorScheme.primary
+                val gridColor = MaterialTheme.colorScheme.outlineVariant
+                Canvas(Modifier.fillMaxWidth().height(96.dp)) {
+                    val w = size.width
+                    val h = size.height
+                    drawLine(gridColor, Offset(0f, h), Offset(w, h))
+                    drawLine(gridColor, Offset(w / 2f, 0f), Offset(w / 2f, h))
+                    val outPath = Path()
+                    val inPath = Path()
+                    for (i in 0..40) {
+                        val t = i / 40f
+                        val x = w * t
+                        val yo = h * (1f - com.neta.player.playback.FadeCurve.outGain(UiPrefs.crossfadeCurve, t))
+                        val yi = h * (1f - com.neta.player.playback.FadeCurve.inGain(UiPrefs.crossfadeCurve, t))
+                        if (i == 0) {
+                            outPath.moveTo(x, yo)
+                            inPath.moveTo(x, yi)
+                        } else {
+                            outPath.lineTo(x, yo)
+                            inPath.lineTo(x, yi)
+                        }
+                    }
+                    drawPath(outPath, outColor, style = Stroke(width = 3.dp.toPx()))
+                    drawPath(inPath, inColor, style = Stroke(width = 3.dp.toPx()))
+                }
+                Text(
+                    "Old song (grey) fades out, new song (colour) fades in",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                com.neta.player.playback.FadeCurve.names.forEachIndexed { id, name ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable(enabled = on) { UiPrefs.chooseCrossfadeCurve(id) },
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(selected = UiPrefs.crossfadeCurve == id, onClick = null, enabled = on)
+                        Column(Modifier.padding(start = 8.dp)) {
+                            Text(name, style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                com.neta.player.playback.FadeCurve.details[id],
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }

@@ -46,7 +46,8 @@ object UiPrefs {
     var lyricsStyle by mutableStateOf(0)
     var crossfadeOn by mutableStateOf(false)
     var crossfadeSec by mutableStateOf(5)
-    var crossfadeStyle by mutableStateOf(0) // 0 = Fade, 1 = Sweep
+    var crossfadeStyle by mutableStateOf(0) // 0 = Fade, 1 = Sweep, 2 = Curve crossfade
+    var crossfadeCurve by mutableStateOf(0) // indeks preset FadeCurve
         private set
 
     fun init(context: Context) {
@@ -70,6 +71,7 @@ object UiPrefs {
         crossfadeOn = p.getBoolean("crossfadeOn", false)
         crossfadeSec = p.getInt("crossfadeSec", 5)
         crossfadeStyle = p.getInt("crossfadeStyle", 0)
+        crossfadeCurve = p.getInt("crossfadeCurve", 0).coerceIn(0, 4)
     }
 
     fun chooseTheme(value: Int) {
@@ -149,6 +151,11 @@ object UiPrefs {
         prefs?.edit()?.putBoolean("crossfadeOn", value)?.apply()
     }
 
+    fun chooseCrossfadeCurve(value: Int) {
+        crossfadeCurve = value.coerceIn(0, 4)
+        prefs?.edit()?.putInt("crossfadeCurve", crossfadeCurve)?.apply()
+    }
+
     fun chooseCrossfadeStyle(value: Int) {
         crossfadeStyle = value
         prefs?.edit()?.putInt("crossfadeStyle", value)?.apply()
@@ -164,7 +171,7 @@ object UiPrefs {
         return "Wi-Fi " + name(qualityWifi) + " \u00B7 Data " + name(qualityData)
     }
 
-    fun crossfadeSummary(): String = if (crossfadeOn) "On \u00B7 $crossfadeSec s" else "Off"
+    fun crossfadeSummary(): String = if (crossfadeOn) "On \u00B7 ${if (crossfadeStyle == 2) 10 else crossfadeSec} s" else "Off"
 
     fun resetBars() {
         chooseNavBlur(NAV_BLUR)

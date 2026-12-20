@@ -675,7 +675,9 @@ object NetaPlayer {
                     return@launch
                 }
                 // Sakelar mati atau durasi 0 detik: tidak ada crossfade.
-                val sec = if (com.neta.player.data.UiPrefs.crossfadeOn) com.neta.player.data.UiPrefs.crossfadeSec else 0
+                val sec = if (!com.neta.player.data.UiPrefs.crossfadeOn) 0
+                    else if (com.neta.player.data.UiPrefs.crossfadeStyle == 2) 10 // Curve crossfade: tetap 10 detik
+                    else com.neta.player.data.UiPrefs.crossfadeSec
                 if (sec <= 0 && !fading) {
                     cancelCrossfade()
                     continue
@@ -780,9 +782,9 @@ object NetaPlayer {
             swapped = true
             swapToIncoming(outP, inP, track)
         }
-        val angle = t * (kotlin.math.PI / 2).toFloat()
-        inP.volume = kotlin.math.sin(angle)
-        outP.volume = kotlin.math.cos(angle)
+        val preset = if (com.neta.player.data.UiPrefs.crossfadeStyle == 2) com.neta.player.data.UiPrefs.crossfadeCurve else 0
+        inP.volume = FadeCurve.inGain(preset, t)
+        outP.volume = FadeCurve.outGain(preset, t)
         if (com.neta.player.data.UiPrefs.crossfadeStyle == 1) {
             // Lagu lama meredup lewat low-pass: dari 18 kHz turun ke 400 Hz.
             sweeps[outP]?.cutoffHz = 18000f * kotlin.math.exp(t * kotlin.math.ln(400f / 18000f))
