@@ -90,7 +90,16 @@ fun LibraryScreen() {
                                 DownloadingRow(it)
                             }
                         }
-                        items(tracks, key = { it.videoId }) { TrackRow(it) }
+                        items(tracks, key = { it.videoId }) { track ->
+                            if (tab == 3) {
+                                val ctx = androidx.compose.ui.platform.LocalContext.current
+                                TrackRow(track, onPlay = {
+                                    NetaPlayer.playCycle(ctx, tracks, tracks.indexOf(track))
+                                })
+                            } else {
+                                TrackRow(track)
+                            }
+                        }
                     }
                 }
             }

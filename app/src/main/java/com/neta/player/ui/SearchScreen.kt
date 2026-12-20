@@ -138,7 +138,7 @@ fun SearchScreen() {
 }
 
 @Composable
-internal fun TrackRow(track: Track) {
+internal fun TrackRow(track: Track, onPlay: (() -> Unit)? = null) {
     val image by produceState(track.thumbnailUrl?.let { artwork.get(it) }, track.thumbnailUrl) {
         val url = track.thumbnailUrl ?: return@produceState
         value = artwork.get(url) ?: withContext(Dispatchers.IO) {
@@ -153,7 +153,7 @@ internal fun TrackRow(track: Track) {
     Row(
         modifier = Modifier.fillMaxWidth().menuHighlight(track, 12.dp)
             .combinedClickable(
-                onClick = { NetaPlayer.select(context, track) },
+                onClick = { if (onPlay != null) onPlay() else NetaPlayer.select(context, track) },
                 onLongClick = { TrackMenu.show(track) }
             )
             .padding(vertical = 8.dp),
