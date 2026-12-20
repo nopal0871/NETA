@@ -530,6 +530,13 @@ object NetaPlayer {
         play(context, first)
     }
 
+    // Putar daftar penuh: mulai dari lagu yang dipilih; lagu sebelumnya diputar setelah lagu terakhir.
+    // Radio ditambahkan di belakang oleh refill() biasa, jadi baru masuk setelah semua lagu daftar.
+    fun playCycle(context: Context, tracks: List<Track>, start: Int) {
+        if (start !in tracks.indices) return
+        playAll(context, tracks.drop(start) + tracks.take(start), 0)
+    }
+
     fun next() {
         dbg("next()")
         step(1)
