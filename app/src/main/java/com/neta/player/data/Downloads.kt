@@ -54,13 +54,139 @@ object Downloads {
         tracks = try {
             val array = JSONArray(store.getString("list", "[]"))
             (0 until array.length()).map { fromJson(array.getJSONObject(it)) }
-                .filter { audioFile(it.videoId)?.exists() == true }
+                .filter { present(it.videoId) }
         } catch (_: Exception) {
             emptyList()
         }
+    
+        scope.launch { migrate() }
     }
 
     private fun audioFile(id: String) = dir?.let { File(it, "$id.audio") }
+
+
+    // ---- Penyimpanan publik: Download/NETA ----
+    // Format dikenali dari byte awal berkas: (ekstensi, mime).
+    private fun sniffExt(file: File): Pair<String, String>? {
+        val head = ByteArray(12)
+        val n = try {
+            file.inputStream().use { it.read(head) }
+        } catch (_: Exception) {
+            return null
+        }
+        if (n < 8) return null
+        if (String(head, 4, 4, Charsets.ISO_8859_1) == "ftyp") return "m4a" to "audio/mp4"
+        if ((head[0].toInt() and 0xFF) == 0x1A && (head[1].toInt() and 0xFF) == 0x45 &&
+            (head[2].toInt() and 0xFF) == 0xDF && (head[3].toInt() and 0xFF) == 0xA3
+        ) return "webm" to "audio/webm"
+        if (String(head, 0, 4, Charsets.ISO_8859_1) == "OggS") return "ogg" to "audio/ogg"
+        if (String(head, 0, 3, Charsets.ISO_8859_1) == "ID3") return "mp3" to "audio/mpeg"
+        return null
+    }
+
+    private fun safeName(track: Track): String {
+        val raw = (track.title + " - " + track.artist)
+            .replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .trim('.')
+        return raw.take(120).ifEmpty { track.videoId }
+    }
+
+    // Salin audio ke Download/NETA. Mengembalikan alamatnya, atau null bila gagal (berkas tetap di folder aplikasi).
+    private fun publish(track: Track, source: File): android.net.Uri? {
+        val app = appCtx ?: return null
+        val (ext, mime) = sniffExt(source) ?: return null
+        val name = safeName(track) + "." + ext
+        return try {
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                val resolver = app.contentResolver
+                val values = android.content.ContentValues().apply {
+                    put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name)
+                    put(android.provider.MediaStore.MediaColumns.MIME_TYPE, mime)
+                    put(
+                        android.provider.MediaStore.MediaColumns.RELATIVE_PATH,
+                        android.os.Environment.DIRECTORY_DOWNLOADS + "/NETA"
+                    )
+                    put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1)
+                }
+                val uri = resolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                    ?: return null
+                try {
+                    val out = resolver.openOutputStream(uri) ?: throw IOException("no stream")
+                    out.use { o -> source.inputStream().use { it.copyTo(o) } }
+                    values.clear()
+                    values.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0)
+                    resolver.update(uri, values, null, null)
+                } catch (e: Exception) {
+                    runCatching { resolver.delete(uri, null, null) }
+                    return null
+                }
+                uri
+            } else {
+                if (app.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
+                    android.content.pm.PackageManager.PERMISSION_GRANTED
+                ) return null
+                val folder = File(
+                    android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS),
+                    "NETA"
+                ).also { it.mkdirs() }
+                var out = File(folder, name)
+                var n = 1
+                while (out.exists()) {
+                    out = File(folder, safeName(track) + " (" + n + ")." + ext)
+                    n++
+                }
+                source.copyTo(out)
+                android.media.MediaScannerConnection.scanFile(app, arrayOf(out.path), null, null)
+                android.net.Uri.fromFile(out)
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun publicUri(id: String): android.net.Uri? =
+        prefs?.getString("uri_$id", null)?.let { android.net.Uri.parse(it) }
+
+    private fun publicExists(uri: android.net.Uri): Boolean {
+        val app = appCtx ?: return false
+        return try {
+            if (uri.scheme == "file") {
+                File(uri.path ?: return false).exists()
+            } else {
+                app.contentResolver.query(
+                    uri, arrayOf(android.provider.MediaStore.MediaColumns._ID), null, null, null
+                )?.use { it.moveToFirst() } == true
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    // Berkas ada di folder aplikasi atau di Download/NETA.
+    private fun present(id: String): Boolean =
+        audioFile(id)?.exists() == true || publicUri(id)?.let { publicExists(it) } == true
+
+    // Alamat audio untuk diputar: folder aplikasi (lama) atau Download/NETA.
+    fun uriFor(id: String): android.net.Uri? {
+        if (!isDownloaded(id)) return null
+        audioFile(id)?.takeIf { it.exists() }?.let { return android.net.Uri.fromFile(it) }
+        return publicUri(id)?.takeIf { publicExists(it) }
+    }
+
+    // Pindahkan unduhan lama ke Download/NETA (di latar, sekali per lagu).
+    private fun migrate() {
+        for (t in tracks) {
+            val id = t.videoId
+            if (publicUri(id) != null) continue
+            if (NetaPlayer.current?.videoId == id) continue
+            val file = audioFile(id)?.takeIf { it.exists() } ?: continue
+            val uri = publish(t, file) ?: continue
+            prefs?.edit()?.putString("uri_$id", uri.toString())?.apply()
+            file.delete()
+        }
+    }
 
     private fun partFile(id: String) = audioFile(id)?.let { File(it.path + ".part") }
 
@@ -124,6 +250,10 @@ object Downloads {
                 val offset = if (part.exists()) part.length() else 0L
                 NetaPlayer.downloadTo(id, part, { stopRequest.containsKey(id) }, offset) { progress[id] = it }
                 if (!part.renameTo(target)) throw IOException("rename failed")
+                publish(track, target)?.let { uri ->
+                    prefs?.edit()?.putString("uri_$id", uri.toString())?.apply()
+                    target.delete()
+                }
                 NetaPlayer.takeDownloadInfo(id)?.let { prefs?.edit()?.putString("q_$id", it)?.apply() }
                 runCatching { LyricsRepo.load(track)?.let { saveLyrics(id, it) } }
                 track.thumbnailUrl?.let { u ->
@@ -174,6 +304,13 @@ object Downloads {
 
     fun remove(id: String) {
         audioFile(id)?.delete()
+        publicUri(id)?.let { uri ->
+            runCatching {
+                if (uri.scheme == "file") File(uri.path ?: "").delete()
+                else appCtx?.contentResolver?.delete(uri, null, null)
+            }
+        }
+        prefs?.edit()?.remove("uri_$id")?.apply()
         dir?.let { File(it, "lyrics/$id.json").delete() }
         prefs?.edit()?.remove("q_$id")?.apply()
         tracks = tracks.filter { it.videoId != id }

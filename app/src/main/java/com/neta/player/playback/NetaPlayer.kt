@@ -452,7 +452,7 @@ object NetaPlayer {
         lock.acquire(30_000)
         job = scope.launch {
             try {
-                val local = com.neta.player.data.Downloads.fileFor(track.videoId)
+                val local = com.neta.player.data.Downloads.uriFor(track.videoId)
                 if (local != null) {
                     exo.setMediaSource(localSource(track, local))
                     infoById[track.videoId] =
@@ -603,7 +603,7 @@ object NetaPlayer {
         prefetchJob?.cancel()
         prefetchingId = target.videoId
         prefetchJob = scope.launch {
-            val localFile = com.neta.player.data.Downloads.fileFor(target.videoId)
+            val localFile = com.neta.player.data.Downloads.uriFor(target.videoId)
             if (localFile != null) {
                 if (current?.videoId != seed.videoId || exo.mediaItemCount != 1) return@launch
                 exo.addMediaSource(localSource(target, localFile))
@@ -642,7 +642,7 @@ object NetaPlayer {
     private var fadeLast = 0L
 
     private fun incomingSource(track: Track): MediaSource? {
-        com.neta.player.data.Downloads.fileFor(track.videoId)?.let { return localSource(track, it) }
+        com.neta.player.data.Downloads.uriFor(track.videoId)?.let { return localSource(track, it) }
         val stream = streams[track.videoId] ?: return null
         return mediaSource(track, stream)
     }
@@ -1067,6 +1067,10 @@ object NetaPlayer {
     } catch (_: Exception) {
         false
     }
+
+    private fun localSource(track: Track, uri: android.net.Uri): MediaSource =
+        ProgressiveMediaSource.Factory(androidx.media3.datasource.DefaultDataSource.Factory(appContext!!))
+            .createMediaSource(mediaItem(track, uri.toString()))
 
     private fun localSource(track: Track, file: java.io.File): MediaSource =
         ProgressiveMediaSource.Factory(androidx.media3.datasource.DefaultDataSource.Factory(appContext!!))
