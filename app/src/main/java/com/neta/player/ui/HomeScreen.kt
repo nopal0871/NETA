@@ -70,6 +70,50 @@ private val dims: ShelfDims
         else -> ShelfDims(200.dp, 544, 140.dp, 300, 56.dp, 290.dp, 1.6f)
     }
 
+private val homeRadioCache = java.util.concurrent.ConcurrentHashMap<String, List<Track>>()
+
+// Benih rak "Made for you": lagu terbaru dulu, lalu beberapa artis berbeda dari riwayat,
+// ditambah satu favorit (berganti tiap hari) agar selera lama tetap ikut.
+private fun homeSeeds(recent: List<Track>, favorites: List<Track>): List<String> {
+    val out = ArrayList<Track>()
+    for (t in recent) {
+        if (out.size >= 4) break
+        if (out.none { it.videoId == t.videoId || it.artist == t.artist }) out.add(t)
+    }
+    val fav = favorites.filter { f -> out.none { it.videoId == f.videoId || it.artist == f.artist } }
+    if (fav.isNotEmpty()) {
+        val day = Calendar.getInstance().get(Calendar.DAY_OF_YEAR)
+        out.add(fav[day % fav.size])
+    }
+    return out.map { it.videoId }
+}
+
+// Selang-seling hasil radio tiap benih. Benih terbaru dapat 2 slot per putaran, yang lain 1 slot.
+private fun mixHome(seedIds: List<String>, lists: List<List<Track>>): List<Track> {
+    val skip = seedIds.toHashSet()
+    val queues = lists.map { l ->
+        l.filter { it.videoId !in skip && !com.neta.player.data.Dislikes.has(it.videoId) }.toMutableList()
+    }
+    val order = ArrayList<Int>()
+    for (i in queues.indices) {
+        if (i == 0) { order.add(0); order.add(0) } else order.add(i)
+    }
+    val out = ArrayList<Track>()
+    val seen = HashSet<String>()
+    var guard = 0
+    while (out.size < 30 && queues.any { it.isNotEmpty() } && guard++ < 400) {
+        for (i in order) {
+            val q = queues[i]
+            while (q.isNotEmpty()) {
+                val t = q.removeAt(0)
+                if (seen.add(t.videoId)) { out.add(t); break }
+            }
+            if (out.size >= 30) break
+        }
+    }
+    return out
+}
+
 @Composable
 fun HomeScreen() {
     val context = LocalContext.current
@@ -86,12 +130,21 @@ fun HomeScreen() {
 
     LaunchedEffect(Unit) { Discover.load() }
 
-    LaunchedEffect(seed) {
-        if (seed == null || HomeState.seed == seed) return@LaunchedEffect
-        val more = withContext(Dispatchers.IO) { runCatching { radioFor(seed).filter { !com.neta.player.data.Dislikes.has(it.videoId) } }.getOrDefault(emptyList()) }
-        if (more.isNotEmpty()) {
-            HomeState.seed = seed
-            HomeState.forYou = more.filter { it.videoId != seed }
+    // "Made for you": campuran beberapa benih (lagu terbaru + selera sebelumnya), bukan hanya lagu terakhir.
+    val seedIds = homeSeeds(recent, favorites)
+    val seedKey = seedIds.joinToString(",")
+    LaunchedEffect(seedKey) {
+        if (seedIds.isEmpty() || HomeState.seed == seedKey) return@LaunchedEffect
+        val lists = withContext(Dispatchers.IO) {
+            seedIds.map { id ->
+                homeRadioCache[id] ?: runCatching { radioFor(id) }.getOrDefault(emptyList())
+                    .also { if (it.isNotEmpty()) homeRadioCache[id] = it }
+            }
+        }
+        val mixed = mixHome(seedIds, lists)
+        if (mixed.isNotEmpty()) {
+            HomeState.seed = seedKey
+            HomeState.forYou = mixed
         }
     }
 
