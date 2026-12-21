@@ -66,6 +66,8 @@ object TrackMenu {
         private set
     var showSleep by mutableStateOf(false)
         private set
+    var showCrossfade by mutableStateOf(false)
+        private set
     var sheetOpen by mutableStateOf(false)
         private set
 
@@ -88,6 +90,7 @@ object TrackMenu {
     val addState = androidx.compose.runtime.mutableStateOf<Track?>(null)
 
     fun show(track: Track) {
+        showCrossfade = false
         showInfo = false
         showSleep = false
         anchor = registry.firstOrNull { it.videoId == track.videoId && it.rect.contains(touch) }?.rect
@@ -95,6 +98,7 @@ object TrackMenu {
     }
 
     fun hide() {
+        showCrossfade = false
         showSleep = false
         target = null
         showInfo = false
@@ -102,6 +106,10 @@ object TrackMenu {
 
     fun openSleep() {
         showSleep = true
+    }
+
+    fun openCrossfade() {
+        showCrossfade = true
     }
 
     fun openInfo() {
@@ -142,6 +150,8 @@ fun TrackMenuHost(inSheet: Boolean = false) {
         ) {
             if (TrackMenu.showSleep) {
                 SleepPanel()
+            } else if (TrackMenu.showCrossfade) {
+                CrossfadePanel(track)
             } else if (TrackMenu.showInfo) {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Song info", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
@@ -261,6 +271,10 @@ fun TrackMenuHost(inSheet: Boolean = false) {
                     if (NetaPlayer.current?.videoId == track.videoId) {
                         val on = NetaPlayer.sleepEndsAt > 0L || NetaPlayer.sleepAtTrackEnd
                         MenuRow("sleep", if (on) "Sleep timer \u00b7 on" else "Sleep timer") { TrackMenu.openSleep() }
+                        val pos = NetaPlayer.items.indexOfFirst { it.videoId == track.videoId }
+                        if (com.neta.player.data.UiPrefs.crossfadeOn && pos >= 0 && pos < NetaPlayer.items.size - 1) {
+                            MenuRow("info", "Crossfade") { TrackMenu.openCrossfade() }
+                        }
                     }
                 }
             }
