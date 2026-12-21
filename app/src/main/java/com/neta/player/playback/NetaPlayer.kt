@@ -1006,12 +1006,27 @@ object NetaPlayer {
     }
 
     private suspend fun resolve(videoId: String, forDownload: Boolean = false): ExtractedStream {
+        if (forDownload) {
+            try {
+                val st = resolveWith(videoId, AudioQuality.MP4)
+                dbg("download: MP4 -> ${st.mimeType} ${st.codecs}")
+                return st
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                dbg("download: MP4 gagal (${e.javaClass.simpleName}), pakai pilihan biasa")
+            }
+        }
+        return resolveWith(videoId, pickQuality(forDownload))
+    }
+
+    private suspend fun resolveWith(videoId: String, quality: AudioQuality): ExtractedStream {
         if (innerTube.visitorData == null) innerTube.visitorData = innerTube.fetchFreshVisitorData()
         return extractor.extract(
             videoId = videoId,
             hints = ContentHints(wantVideo = false)
                 .withStreamCapabilities(allowHls = false, allowSabr = false, allowBoundedRange = true),
-            audioQuality = pickQuality(forDownload)
+            audioQuality = quality
         ) ?: error("No stream found")
     }
 
