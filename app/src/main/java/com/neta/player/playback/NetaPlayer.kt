@@ -638,6 +638,8 @@ object NetaPlayer {
     private var fading = false
     private var swapped = false
     private var fadeLen = 0L
+    private var fadeEndMs = 0L
+    private var standbyStartMs = 0L
     private var fadeElapsed = 0L
     private var fadeLast = 0L
 
@@ -654,6 +656,7 @@ object NetaPlayer {
     }
 
     private fun cancelCrossfade() {
+        nextTransition = null
         if (fading && swapped) outgoing?.release() else standby?.release()
         outgoing = null
         standby = null
@@ -694,11 +697,40 @@ object NetaPlayer {
         }
     }
 
-    private fun crossfadeStep(exo: ExoPlayer, fadeMs: Long) {
+    // ---- Perpindahan sekali pakai (diatur dari panel Crossfade) ----
+    // Hanya berlaku untuk pasangan lagu ini pada perpindahan berikutnya; tidak disimpan.
+    class NextTransition(val fromId: String, val toId: String, val outMs: Long, val inMs: Long, val fadeMs: Long)
+
+    var nextTransition by mutableStateOf<NextTransition?>(null)
+        private set
+
+    private fun durMs(t: Track?): Long {
+        val parts = t?.duration?.split(":")?.mapNotNull { it.trim().toLongOrNull() } ?: return 0L
+        if (parts.isEmpty() || parts.size > 3) return 0L
+        return parts.fold(0L) { acc, v -> acc * 60 + v } * 1000L
+    }
+
+    fun setNextTransition(fromId: String, toId: String, outMs: Long, inMs: Long, fadeMs: Long) {
+        val fade = fadeMs.coerceIn(2_000L, 30_000L)
+        val fromDur = durMs(queue.firstOrNull { it.videoId == fromId })
+        val toDur = durMs(queue.firstOrNull { it.videoId == toId })
+        val out = if (fromDur > fade + 2_000L) outMs.coerceIn(fade + 2_000L, fromDur) else outMs
+        val inn = if (toDur > fade + 2_000L) inMs.coerceIn(0L, toDur - fade - 2_000L) else inMs.coerceAtLeast(0L)
+        nextTransition = NextTransition(fromId, toId, out, inn, fade)
+        dbg("transition diatur: $fromId -> $toId out=$out in=$inn fade=$fade")
+    }
+
+    fun clearNextTransition() {
+        nextTransition = null
+    }
+
+    private fun crossfadeStep(exo: ExoPlayer, baseFadeMs: Long) {
         if (!exo.isPlaying) return
         val nextId = preparedId
         val duration = exo.duration
         val next = if (nextId == null) null else queue.firstOrNull { it.videoId == nextId }
+        val tr = nextTransition?.takeIf { it.fromId == current?.videoId && it.toId == nextId }
+        val fadeMs = tr?.fadeMs ?: baseFadeMs
         val eligible = next != null && duration != C.TIME_UNSET && duration > fadeMs * 3 &&
             exo.hasNextMediaItem() && !loading && error == null &&
             !sleepAtTrackEnd && repeatMode != 2 && !sleepBlocksFade(fadeMs)
@@ -706,28 +738,32 @@ object NetaPlayer {
             releaseStandby()
             return
         }
-        val remaining = duration - exo.currentPosition
+        val endMs = if (tr != null) tr.outMs.coerceIn(fadeMs + 1000L, duration) else duration
+        val startMs = if (tr != null) tr.inMs.coerceAtLeast(0L) else 0L
+        val remaining = endMs - exo.currentPosition
         if (remaining > fadeMs + 15_000L) {
             releaseStandby()
             return
         }
         val inP = standby
-        if (inP == null || standbyTrackId != next.videoId) {
-            // Siapkan lagu masuk: dimuat, dijeda di posisi 0, volume 0.
+        if (inP == null || standbyTrackId != next.videoId || standbyStartMs != startMs) {
+            // Siapkan lagu masuk: dimuat, dijeda di titik mulainya, volume 0.
             releaseStandby()
             val context = appContext ?: return
             val source = incomingSource(next) ?: return
             val created = buildPlayer(context, false)
             created.volume = 0f
-            created.setMediaSource(source)
+            created.setMediaSource(source, startMs)
             created.playWhenReady = false
             created.prepare()
             standby = created
             standbyTrackId = next.videoId
+            standbyStartMs = startMs
             return
         }
         if (remaining <= fadeMs && remaining >= 1000L && inP.playbackState == Player.STATE_READY) {
             fadeLen = remaining
+            fadeEndMs = endMs
             fadeElapsed = 0L
             fadeLast = android.os.SystemClock.elapsedRealtime()
             swapped = false
@@ -750,6 +786,7 @@ object NetaPlayer {
         standby = null
         standbyTrackId = null
         current = track
+        nextTransition = null
         LibraryStore.addHistory(track)
         PlaybackService.moveSession(inP)
         if (currentIndex() >= queue.size - 3) refill()
@@ -764,7 +801,7 @@ object NetaPlayer {
             return
         }
         if (!swapped) {
-            val remaining = exo.duration - exo.currentPosition
+            val remaining = (if (fadeEndMs > 0L) fadeEndMs else exo.duration) - exo.currentPosition
             // Posisi digeser mundur, atau lagu masuk gagal dimuat: batalkan.
             if (inP.playerError != null || remaining > fadeLen + 1500L) {
                 cancelCrossfade()
@@ -822,6 +859,7 @@ object NetaPlayer {
         dbg("advanced -> ${track.videoId}")
         preparedId = null
         current = track
+        nextTransition = null
         LibraryStore.addHistory(track)
         player?.removeMediaItem(0)
         if (currentIndex() >= queue.size - 3) refill()

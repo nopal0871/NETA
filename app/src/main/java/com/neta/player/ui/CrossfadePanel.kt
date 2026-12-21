@@ -16,6 +16,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -51,6 +52,12 @@ internal fun CrossfadePanel(track: Track) {
     val idx = items.indexOfFirst { it.videoId == track.videoId }
     val next = if (idx >= 0) items.getOrNull(idx + 1) else null
     val nextId = next?.videoId
+    val curDur = NetaPlayer.duration().takeIf { it > 0 } ?: parseMs(track.duration)
+    val nextDur = parseMs(next?.duration)
+    val existing = NetaPlayer.nextTransition?.takeIf { it.fromId == track.videoId && it.toId == nextId }
+    var outMs by remember(track.videoId, nextId) { mutableStateOf(existing?.outMs ?: curDur) }
+    var inMs by remember(track.videoId, nextId) { mutableStateOf(existing?.inMs ?: 0L) }
+    var fadeSec by remember(track.videoId, nextId) { mutableStateOf(((existing?.fadeMs ?: 10_000L) / 1000L).toInt()) }
 
     // Gelombang: PERKIRAAN (hiasan) dulu, diganti yang ASLI bila lagunya sudah diunduh dan terbaca.
     var cur by remember(track.videoId) { mutableStateOf(Waveform.decorative(track.videoId, 60)) }
@@ -148,6 +155,28 @@ internal fun CrossfadePanel(track: Track) {
                 style = MaterialTheme.typography.bodySmall,
                 color = soft
             )
+            Text("This transition only", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            TimeStepper("End current song at", outMs, 5_000L, minOf(curDur, fadeSec * 1000L + 2_000L), curDur, soft) { outMs = it }
+            TimeStepper("Start next song at", inMs, 5_000L, 0L, maxOf(0L, nextDur - fadeSec * 1000L - 2_000L), soft) { inMs = it }
+            TimeStepper("Fade length", fadeSec * 1000L, 1_000L, 2_000L, 30_000L, soft) { fadeSec = (it / 1000L).toInt() }
+            Row {
+                TextButton(onClick = {
+                    NetaPlayer.setNextTransition(track.videoId, next.videoId, outMs, inMs, fadeSec * 1000L)
+                    android.widget.Toast.makeText(context, "Set for the next transition only", android.widget.Toast.LENGTH_SHORT).show()
+                }) { Text("Apply") }
+                TextButton(onClick = {
+                    NetaPlayer.clearNextTransition()
+                    outMs = curDur
+                    inMs = 0L
+                    fadeSec = 10
+                }) { Text("Reset") }
+            }
+            Text(
+                if (existing != null) "Set: applies to the next transition only"
+                else "Default: end of song, next starts from 0:00",
+                style = MaterialTheme.typography.bodySmall,
+                color = soft
+            )
             Text("Curve", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             FadeCurve.names.forEachIndexed { id, name ->
                 Row(
@@ -177,5 +206,26 @@ private fun SongLine(label: String, t: Track, soft: Color) {
             Text(label, style = MaterialTheme.typography.labelSmall, color = soft)
             Text(t.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+    }
+}
+
+private fun parseMs(s: String?): Long {
+    val parts = s?.split(":")?.mapNotNull { it.trim().toLongOrNull() } ?: return 0L
+    if (parts.isEmpty() || parts.size > 3) return 0L
+    return parts.fold(0L) { acc, v -> acc * 60 + v } * 1000L
+}
+
+private fun fmtMs(ms: Long): String {
+    val sec = (ms / 1000L).coerceAtLeast(0L)
+    return "%d:%02d".format(sec / 60, sec % 60)
+}
+
+@Composable
+private fun TimeStepper(label: String, valueMs: Long, stepMs: Long, minMs: Long, maxMs: Long, soft: Color, onChange: (Long) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = MaterialTheme.typography.bodySmall, color = soft, modifier = Modifier.weight(1f))
+        TextButton(onClick = { onChange((valueMs - stepMs).coerceIn(minMs, maxOf(minMs, maxMs))) }) { Text("\u2212") }
+        Text(fmtMs(valueMs), style = MaterialTheme.typography.bodyMedium)
+        TextButton(onClick = { onChange((valueMs + stepMs).coerceIn(minMs, maxOf(minMs, maxMs))) }) { Text("+") }
     }
 }
