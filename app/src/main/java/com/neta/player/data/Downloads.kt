@@ -94,6 +94,21 @@ object Downloads {
     }
 
     // Salin audio ke Download/NETA. Mengembalikan alamatnya, atau null bila gagal (berkas tetap di folder aplikasi).
+    // Tag di dalam berkas M4A: judul, artis, cover, lirik. Gagal = berkas tetap utuh tanpa tag.
+    private suspend fun embedTags(track: Track, file: File, lyrics: Lyrics?) {
+        if (sniffExt(file)?.first != "m4a") return
+        var cover: ByteArray? = null
+        track.thumbnailUrl?.let { u ->
+            val big = u.replace(Regex("w\\d+-h\\d+"), "w544-h544")
+            cover = runCatching {
+                CoverDisk.prefetch(big)
+                CoverDisk.open(big)?.use { it.readBytes() }
+            }.getOrNull()
+        }
+        val ok = M4aTagger.tag(file, track.title, track.artist, M4aTagger.lyricsText(lyrics), cover)
+        android.util.Log.d("NetaTag", "tag ${track.videoId}: $ok cover=${cover?.size} lirik=${lyrics?.lines?.size}")
+    }
+
     private fun publish(track: Track, source: File): android.net.Uri? {
         val app = appCtx ?: return null
         val (ext, mime) = sniffExt(source) ?: return null
@@ -250,12 +265,16 @@ object Downloads {
                 val offset = if (part.exists()) part.length() else 0L
                 NetaPlayer.downloadTo(id, part, { stopRequest.containsKey(id) }, offset) { progress[id] = it }
                 if (!part.renameTo(target)) throw IOException("rename failed")
+                val lyr = runCatching { LyricsRepo.load(track) }.getOrNull()
+                runCatching {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { embedTags(track, target, lyr) }
+                }
                 publish(track, target)?.let { uri ->
                     prefs?.edit()?.putString("uri_$id", uri.toString())?.apply()
                     target.delete()
                 }
                 NetaPlayer.takeDownloadInfo(id)?.let { prefs?.edit()?.putString("q_$id", it)?.apply() }
-                runCatching { LyricsRepo.load(track)?.let { saveLyrics(id, it) } }
+                runCatching { lyr?.let { saveLyrics(id, it) } }
                 track.thumbnailUrl?.let { u ->
                     CoverDisk.prefetch(u)
                     CoverDisk.prefetch(u.replace(Regex("w\\d+-h\\d+"), "w544-h544"))
