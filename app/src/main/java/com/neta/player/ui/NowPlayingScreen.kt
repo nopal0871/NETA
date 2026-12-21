@@ -171,6 +171,16 @@ fun NowPlayingScreen(onClose: () -> Unit) {
     }
 
     val pager = rememberPagerState(initialPage = index.coerceAtLeast(0)) { items.size.coerceAtLeast(1) }
+    // Pager hanya boleh memutar lagu bila PENGGUNA yang menggesernya atau mengetuk cover samping.
+    // Gerakan yang dipicu pemutar (menyusul lagu otomatis) tidak boleh memutar apa pun.
+    val userAt = remember { LongArray(1) }
+    LaunchedEffect(pager) {
+        pager.interactionSource.interactions.collect {
+            if (it is androidx.compose.foundation.interaction.DragInteraction) {
+                userAt[0] = android.os.SystemClock.uptimeMillis()
+            }
+        }
+    }
     // Saat lirik terbuka pager tidak tampil: jangan digeser (akan menggantung menunggu layout).
     LaunchedEffect(index) {
         if (!showLyrics && index >= 0 && pager.currentPage != index) pager.animateScrollToPage(index)
@@ -183,7 +193,12 @@ fun NowPlayingScreen(onClose: () -> Unit) {
         snapshotFlow { pager.settledPage }.collect { page ->
             val target = NetaPlayer.items.getOrNull(page)
             if (target != null && target.videoId != NetaPlayer.current?.videoId) {
-                NetaPlayer.play(context, target)
+                if (android.os.SystemClock.uptimeMillis() - userAt[0] > 3000L) {
+                    NetaPlayer.dbg("pager: abaikan page=$page ${target.videoId} (bukan gerakan pengguna)")
+                } else {
+                    NetaPlayer.dbg("pager: putar ${target.videoId} (gerakan pengguna)")
+                    NetaPlayer.play(context, target)
+                }
             }
         }
     }
@@ -359,6 +374,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                                 .clip(RoundedCornerShape(26.dp))
                                 .background(Color.White.copy(alpha = 0.1f))
                                 .clickable(enabled = page != pager.currentPage) {
+                                    userAt[0] = android.os.SystemClock.uptimeMillis()
                                     scope.launch { pager.animateScrollToPage(page) }
                                 }
                         ) {
