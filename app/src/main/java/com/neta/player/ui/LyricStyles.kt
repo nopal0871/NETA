@@ -85,6 +85,8 @@ internal fun StyledLyricsList(
     // Mengikuti baris aktif terus-menerus: tata letak yang bergeser (padding, ruang jeda, ukuran)
     // selalu dikoreksi. Gulir manual ditunda sampai 2,5 dtk setelah dilepas.
     LaunchedEffect(Unit) {
+        // Baris aktif dibawa ke tengah terus-menerus. Di awal lagu baris pertama tetap di atas
+        // (daftar tak bisa digulir lebih atas); di akhir lagu ruang kosong bawah menjaganya di tengah.
         var last = 0L
         while (true) {
             val frame = withFrameNanos { it }
@@ -93,7 +95,8 @@ internal fun StyledLyricsList(
             val idx = active
             val h = state.layoutInfo.viewportSize.height
             if (idx < 0 || dragged || browsing || h == 0 || viewH == 0) continue
-            val target = (h * anchor).toInt()
+            // item.offset diukur dari setelah padding atas, jadi tengah = separuh tinggi - padding atas.
+            val target = (h * anchor).toInt() - state.layoutInfo.beforeContentPadding
             val item = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == idx }
             if (item == null) {
                 state.scrollToItem(idx, -target)
@@ -112,7 +115,7 @@ internal fun StyledLyricsList(
             contentPadding = PaddingValues(
                 start = 24.dp,
                 end = 24.dp,
-                top = with(density) { (viewH * anchor).toDp() },
+                top = 24.dp,
                 bottom = with(density) { (viewH * (1f - anchor)).toDp() }
             )
         ) {
