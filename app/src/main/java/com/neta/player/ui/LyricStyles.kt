@@ -54,7 +54,7 @@ import kotlin.math.sin
 // Gaya Focus, Stage, dan Bounce. Baris aktif dikunci di tengah daftar.
 
 @Composable
-private fun StyledLyricsList(
+internal fun StyledLyricsList(
     lyrics: Lyrics,
     entries: List<Entry>,
     align: Int,
@@ -82,29 +82,25 @@ private fun StyledLyricsList(
         }
     }
 
-    LaunchedEffect(active) {
-        if (active < 0) return@LaunchedEffect
+    // Mengikuti baris aktif terus-menerus: tata letak yang bergeser (padding, ruang jeda, ukuran)
+    // selalu dikoreksi. Gulir manual ditunda sampai 2,5 dtk setelah dilepas.
+    LaunchedEffect(Unit) {
         var last = 0L
-        var settled = 0
-        while (settled < 30) {
+        while (true) {
             val frame = withFrameNanos { it }
             val dt = if (last == 0L) 0.016f else ((frame - last) / 1_000_000_000f).coerceIn(0.001f, 0.1f)
             last = frame
-            if (dragged) return@LaunchedEffect
-            val target = (state.layoutInfo.viewportSize.height * anchor).toInt()
-            val item = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == active }
+            val idx = active
+            val h = state.layoutInfo.viewportSize.height
+            if (idx < 0 || dragged || browsing || h == 0 || viewH == 0) continue
+            val target = (h * anchor).toInt()
+            val item = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == idx }
             if (item == null) {
-                state.scrollToItem(active, -target)
+                state.scrollToItem(idx, -target)
                 continue
             }
-            // Pusat baris aktif dibawa ke titik tengah.
             val delta = (item.offset + item.size / 2 - target).toFloat()
-            if (abs(delta) < 1f) {
-                settled++
-            } else {
-                settled = 0
-                state.scrollBy(delta * (1f - exp(-dt / 0.16f)))
-            }
+            if (abs(delta) >= 1f) state.scrollBy(delta * (1f - exp(-dt / 0.16f)))
         }
     }
 

@@ -221,58 +221,9 @@ internal fun CreditLine(lyrics: Lyrics) {
 
 @Composable
 private fun SyncedList(lyrics: Lyrics, entries: List<Entry>, align: Int) {
-    val state = rememberLazyListState()
-    val videoId = NetaPlayer.current?.videoId
-    val dragged by state.interactionSource.collectIsDraggedAsState()
-    val clock = rememberLyricClock()
-    val active by remember(entries, videoId) {
-        derivedStateOf {
-            val now = clock.longValue + LEAD_MS - LyricsOffset.of(videoId)
-            entries.indexOfLast { it.start <= now }
-        }
-    }
-
-    // Mengikuti baris aktif tiap frame: mendekati target dengan gerak halus, sehingga
-    // ruang jeda yang membuka dan menutup tidak membuat lompatan.
-    LaunchedEffect(active) {
-        if (active < 0) return@LaunchedEffect
-        var last = 0L
-        var settled = 0
-        while (settled < 30) {
-            val frame = withFrameNanos { it }
-            val dt = if (last == 0L) 0.016f else ((frame - last) / 1_000_000_000f).coerceIn(0.001f, 0.1f)
-            last = frame
-            if (dragged) return@LaunchedEffect
-            val height = state.layoutInfo.viewportSize.height
-            val item = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == active }
-            if (item == null) {
-                state.scrollToItem(active, -(height / 4))
-                continue
-            }
-            val delta = (item.offset - height / 4).toFloat()
-            if (abs(delta) < 1f) {
-                settled++
-            } else {
-                settled = 0
-                state.scrollBy(delta * (1f - exp(-dt / 0.16f)))
-            }
-        }
-    }
-
-    Column(Modifier.fillMaxSize()) {
-        LazyColumn(
-            state = state,
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 160.dp)
-        ) {
-            itemsIndexed(entries) { index, entry ->
-                when (entry) {
-                    is Entry.Line -> LineItem(entry, index == active, clock, videoId, align)
-                    is Entry.Gap -> GapItem(entry, index == active, clock, videoId, align)
-                }
-            }
-        }
-        CreditLine(lyrics)
+    // Sama dengan gaya lain: baris aktif dikunci di tengah.
+    StyledLyricsList(lyrics, entries, align, 0.5f) { entry, dist, clock, videoId, _ ->
+        LineItem(entry, dist == 0, clock, videoId, align)
     }
 }
 
