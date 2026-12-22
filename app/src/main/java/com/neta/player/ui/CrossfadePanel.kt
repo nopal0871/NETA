@@ -1,7 +1,10 @@
 package com.neta.player.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,9 +15,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -25,29 +30,55 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.neta.player.data.Track
 import com.neta.player.data.UiPrefs
 import com.neta.player.playback.FadeCurve
 import com.neta.player.playback.NetaPlayer
 import com.neta.player.playback.Waveform
+import com.neta.player.playback.WaveformFull
 
-private val styleNames = listOf("Fade", "Sweep", "Curve crossfade")
+private val BoxBlue = Color(0xFF3B82F6)
+private val CurveYellow = Color(0xFFFFD54F)
 
-// Panel Crossfade di menu ···: pilihan gaya, dan untuk Curve crossfade pratinjau dua lagu + kurva.
+// Sheet lebar penuh untuk editor crossfade (dibuka dari menu ···).
+@Composable
+internal fun CrossfadeSheet(track: Track, onDismiss: () -> Unit) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+            shape = RoundedCornerShape(28.dp),
+            color = Color(0xFF0E0E10),
+            contentColor = Color.White
+        ) {
+            CrossfadePanel(track)
+        }
+    }
+}
+
+private fun approxWave(id: String, durMs: Long): FloatArray =
+    Waveform.decorative(id, ((durMs / 1000L).toInt() * WaveformFull.PER_SEC).coerceIn(20, 4000))
+
 @Composable
 internal fun CrossfadePanel(track: Track) {
     val context = LocalContext.current
-    val soft = Color.White.copy(alpha = 0.7f)
+    val haptic = LocalHapticFeedback.current
+    val soft = Color.White.copy(alpha = 0.65f)
     val items = NetaPlayer.items
     val idx = items.indexOfFirst { it.videoId == track.videoId }
     val next = if (idx >= 0) items.getOrNull(idx + 1) else null
@@ -59,111 +90,143 @@ internal fun CrossfadePanel(track: Track) {
     var inMs by remember(track.videoId, nextId) { mutableStateOf(existing?.inMs ?: 0L) }
     var fadeSec by remember(track.videoId, nextId) { mutableStateOf(((existing?.fadeMs ?: 10_000L) / 1000L).toInt()) }
 
-    // Gelombang: PERKIRAAN (hiasan) dulu, diganti yang ASLI bila lagunya sudah diunduh dan terbaca.
-    var cur by remember(track.videoId) { mutableStateOf(Waveform.decorative(track.videoId, 60)) }
+    var curWave by remember(track.videoId, curDur) { mutableStateOf(approxWave(track.videoId, curDur)) }
     var curReal by remember(track.videoId) { mutableStateOf(false) }
-    var nxt by remember(nextId) { mutableStateOf(Waveform.decorative(nextId ?: "", 40)) }
+    var nxtWave by remember(nextId, nextDur) { mutableStateOf(approxWave(nextId ?: "", nextDur)) }
     var nxtReal by remember(nextId) { mutableStateOf(false) }
     LaunchedEffect(track.videoId) {
-        val p = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            Waveform.peaks(context, track, true, 30_000L, 60)
-        }
-        if (p != null) {
-            cur = p
+        val w = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { WaveformFull.load(context, track) }
+        if (w != null) {
+            curWave = w
             curReal = true
         }
     }
     LaunchedEffect(nextId) {
         if (next != null) {
-            val p = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                Waveform.peaks(context, next, false, 20_000L, 40)
-            }
-            if (p != null) {
-                nxt = p
+            val w = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { WaveformFull.load(context, next) }
+            if (w != null) {
+                nxtWave = w
                 nxtReal = true
             }
         }
     }
 
     Column(
-        Modifier.verticalScroll(rememberScrollState()).heightIn(max = 560.dp).padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        Modifier.verticalScroll(rememberScrollState()).heightIn(max = 700.dp).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Text("Crossfade", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        styleNames.forEachIndexed { id, name ->
-            Row(
-                Modifier.fillMaxWidth().clickable { UiPrefs.chooseCrossfadeStyle(id) }.padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                RadioButton(selected = UiPrefs.crossfadeStyle == id, onClick = null)
-                Spacer(Modifier.width(10.dp))
-                Text(name, style = MaterialTheme.typography.bodyMedium)
-            }
-        }
-
-        if (UiPrefs.crossfadeStyle == 2 && next != null) {
-            SongLine("Now", track, soft)
-            SongLine("Next", next, soft)
-            Canvas(Modifier.fillMaxWidth().height(110.dp)) {
-                val w = size.width
-                val h = size.height
-                val unit = w / 80f // 80 slot = 40 detik (2 slot per detik)
-                val maxBar = h / 2f * 0.9f
-                val preset = UiPrefs.crossfadeCurve
-                val a = cur
-                val b = nxt
-                // Lagu sekarang: 30 detik terakhir, slot 0..60 (separuh atas).
-                for (i in a.indices) {
-                    val bh = a[i] * maxBar
-                    drawRect(
-                        Color.White.copy(alpha = 0.6f),
-                        Offset(unit * i + unit * 0.15f, h * 0.25f - bh / 2f),
-                        Size(unit * 0.7f, bh)
-                    )
-                }
-                // Lagu berikutnya: 20 detik pertama, slot 40..80 (separuh bawah).
-                for (i in b.indices) {
-                    val bh = b[i] * maxBar
-                    drawRect(
-                        Color(0xFFB39DFF).copy(alpha = 0.7f),
-                        Offset(unit * (40 + i) + unit * 0.15f, h * 0.75f - bh / 2f),
-                        Size(unit * 0.7f, bh)
-                    )
-                }
-                // Area tumpang tindih: 10 detik (slot 40..60).
-                val x0 = unit * 40f
-                val bw = unit * 20f
-                drawRect(Color(0xFF3B82F6).copy(alpha = 0.22f), Offset(x0, 0f), Size(bw, h))
-                drawRect(Color(0xFF3B82F6).copy(alpha = 0.85f), Offset(x0, 0f), Size(bw, h), style = Stroke(width = 2f))
-                // Kurva: putih = lagu keluar, kuning = lagu masuk.
-                fun curve(f: (Float) -> Float, color: Color) {
-                    val p = Path()
-                    for (k in 0..40) {
-                        val t = k / 40f
-                        val x = x0 + bw * t
-                        val y = h * 0.06f + h * 0.88f * (1f - f(t))
-                        if (k == 0) p.moveTo(x, y) else p.lineTo(x, y)
-                    }
-                    drawPath(p, color, style = Stroke(width = 3f, cap = StrokeCap.Round))
-                }
-                curve({ FadeCurve.outGain(preset, it) }, Color.White)
-                curve({ FadeCurve.inGain(preset, it) }, Color(0xFFFFD54F))
-            }
+        if (UiPrefs.crossfadeStyle != 2) {
+            Text("Crossfade", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Text(
-                if (curReal && nxtReal) "Crossfade length: 10 s"
-                else "Crossfade length: 10 s \u00B7 waveform is approximate until both songs are downloaded",
-                style = MaterialTheme.typography.bodySmall,
+                "Choose \"Curve crossfade\" in Settings > Crossfade to edit the curve and timing here.",
+                style = MaterialTheme.typography.bodyMedium,
                 color = soft
             )
-            Text("This transition only", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-            TimeStepper("End current song at", outMs, 5_000L, minOf(curDur, fadeSec * 1000L + 2_000L), curDur, soft) { outMs = it }
-            TimeStepper("Start next song at", inMs, 5_000L, 0L, maxOf(0L, nextDur - fadeSec * 1000L - 2_000L), soft) { inMs = it }
-            TimeStepper("Fade length", fadeSec * 1000L, 1_000L, 2_000L, 30_000L, soft) { fadeSec = (it / 1000L).toInt() }
-            Row {
-                TextButton(onClick = {
-                    NetaPlayer.setNextTransition(track.videoId, next.videoId, outMs, inMs, fadeSec * 1000L)
-                    android.widget.Toast.makeText(context, "Set for the next transition only", android.widget.Toast.LENGTH_SHORT).show()
-                }) { Text("Apply") }
+        } else if (next == null) {
+            Text("Crossfade", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text("There is no next song in the queue.", style = MaterialTheme.typography.bodyMedium, color = soft)
+        } else {
+            fun clampOut(v: Long): Long {
+                val lo = minOf(curDur, fadeSec * 1000L + 2_000L)
+                return v.coerceIn(lo, maxOf(lo, curDur))
+            }
+            fun clampIn(v: Long): Long = v.coerceIn(0L, maxOf(0L, nextDur - fadeSec * 1000L - 2_000L))
+            val commit: () -> Unit = {
+                NetaPlayer.setNextTransition(track.videoId, next.videoId, outMs, inMs, fadeSec * 1000L)
+            }
+            fun setFade(v: Int) {
+                val nv = v.coerceIn(2, 30)
+                if (nv != fadeSec) {
+                    fadeSec = nv
+                    outMs = clampOut(outMs)
+                    inMs = clampIn(inMs)
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                }
+            }
+
+            SongLine(track, curDur)
+            WaveRow(
+                curWave, curDur, outMs - fadeSec * 500f, fadeSec * 1000L, true, UiPrefs.crossfadeCurve,
+                Modifier.pointerInput(curDur) {
+                    detectHorizontalDragGestures(onDragEnd = { commit() }, onDragCancel = { commit() }) { change, dx ->
+                        change.consume()
+                        val pxPerMs = size.width / maxOf(fadeSec * 1500f, 12_000f)
+                        var v = outMs - (dx / pxPerMs).toLong()
+                        if (curDur - v < 1_500L) v = curDur
+                        v = clampOut(v)
+                        if (v / 1000L != outMs / 1000L) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        outMs = v
+                    }
+                }
+            )
+            WaveRow(
+                nxtWave, nextDur, inMs + fadeSec * 500f, fadeSec * 1000L, false, UiPrefs.crossfadeCurve,
+                Modifier.pointerInput(nextDur) {
+                    detectHorizontalDragGestures(onDragEnd = { commit() }, onDragCancel = { commit() }) { change, dx ->
+                        change.consume()
+                        val pxPerMs = size.width / maxOf(fadeSec * 1500f, 12_000f)
+                        var v = inMs - (dx / pxPerMs).toLong()
+                        if (v < 1_500L) v = 0L
+                        v = clampIn(v)
+                        if (v / 1000L != inMs / 1000L) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        inMs = v
+                    }
+                }
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                Row(
+                    Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(Color(0xFF2A2A2D))
+                        .pointerInput(curDur, nextDur) {
+                            detectTapGestures {
+                                val steps = listOf(5, 10, 15, 20, 30)
+                                setFade(steps.firstOrNull { it > fadeSec } ?: steps.first())
+                                commit()
+                            }
+                        }
+                        .pointerInput(curDur, nextDur) {
+                            var acc = 0f
+                            detectHorizontalDragGestures(
+                                onDragEnd = { acc = 0f; commit() },
+                                onDragCancel = { acc = 0f; commit() }
+                            ) { change, dx ->
+                                change.consume()
+                                acc += dx
+                                val stepPx = 22.dp.toPx()
+                                val steps = (acc / stepPx).toInt()
+                                if (steps != 0) {
+                                    acc -= steps * stepPx
+                                    setFade(fadeSec + steps)
+                                }
+                            }
+                        }
+                        .padding(horizontal = 26.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("\u2039", style = MaterialTheme.typography.titleMedium, color = soft)
+                    Spacer(Modifier.width(14.dp))
+                    Text("$fadeSec s", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.width(14.dp))
+                    Text("\u203A", style = MaterialTheme.typography.titleMedium, color = soft)
+                }
+            }
+            SongLine(next, nextDur)
+
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "Out ${fmtMs(outMs)} \u00B7 In ${fmtMs(inMs)} \u00B7 Fade $fadeSec s",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        if (existing != null) "Applies to the next transition only"
+                        else "Default: end of song, next song starts at 0:00",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = soft
+                    )
+                }
                 TextButton(onClick = {
                     NetaPlayer.clearNextTransition()
                     outMs = curDur
@@ -172,11 +235,12 @@ internal fun CrossfadePanel(track: Track) {
                 }) { Text("Reset") }
             }
             Text(
-                if (existing != null) "Set: applies to the next transition only"
-                else "Default: end of song, next starts from 0:00",
+                "Drag a waveform to move it under the box. Drag or tap the pill to change the fade length." +
+                    if (curReal && nxtReal) "" else " Waveforms are approximate until both songs are downloaded.",
                 style = MaterialTheme.typography.bodySmall,
                 color = soft
             )
+
             Text("Curve", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             FadeCurve.names.forEachIndexed { id, name ->
                 Row(
@@ -191,21 +255,84 @@ internal fun CrossfadePanel(track: Track) {
                     }
                 }
             }
-        } else {
-            Text("Length: " + UiPrefs.crossfadeSummary(), style = MaterialTheme.typography.bodySmall, color = soft)
         }
     }
 }
 
+// Satu baris gelombang: lagu bergeser di bawah kotak biru tetap di tengah (lebar kotak = lama fade).
 @Composable
-private fun SongLine(label: String, t: Track, soft: Color) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        TrackCover(t.thumbnailUrl, 34.dp, 6.dp)
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(label, style = MaterialTheme.typography.labelSmall, color = soft)
-            Text(t.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+private fun WaveRow(
+    wave: FloatArray,
+    totalMs: Long,
+    centerMs: Float,
+    fadeMs: Long,
+    isOut: Boolean,
+    preset: Int,
+    modifier: Modifier
+) {
+    Canvas(modifier.fillMaxWidth().height(130.dp)) {
+        val w = size.width
+        val h = size.height
+        val visibleMs = maxOf(fadeMs * 1.5f, 12_000f)
+        val pxPerMs = w / visibleMs
+        val boxW = fadeMs * pxPerMs
+        val boxL = (w - boxW) / 2f
+        val boxR = boxL + boxW
+
+        drawRect(Color(0xFF1E1E21), Offset(boxL, 0f), Size(boxW, h))
+
+        if (wave.isNotEmpty() && totalMs > 0L) {
+            val n = wave.size
+            val barMs = totalMs.toFloat() / n
+            val first = maxOf(0, ((centerMs - visibleMs / 2f) / barMs).toInt() - 1)
+            val last = minOf(n - 1, ((centerMs + visibleMs / 2f) / barMs).toInt() + 1)
+            val stroke = maxOf(1.5f, barMs * pxPerMs * 0.55f)
+            for (i in first..last) {
+                val x = w / 2f + (i * barMs + barMs / 2f - centerMs) * pxPerMs
+                val bh = wave[i] * h * 0.62f
+                val inBox = x >= boxL && x <= boxR
+                val cut = if (isOut) x > boxR else x < boxL
+                val a = if (inBox) 0.9f else if (cut) 0.22f else 0.5f
+                drawLine(
+                    Color.White.copy(alpha = a),
+                    Offset(x, h / 2f - bh / 2f),
+                    Offset(x, h / 2f + bh / 2f),
+                    strokeWidth = stroke,
+                    cap = StrokeCap.Round
+                )
+            }
         }
+
+        drawRect(BoxBlue, Offset(boxL, 0f), Size(boxW, h), style = Stroke(width = 2.dp.toPx()))
+
+        val path = Path()
+        for (k in 0..48) {
+            val t = k / 48f
+            val g = if (isOut) FadeCurve.outGain(preset, t) else FadeCurve.inGain(preset, t)
+            val x = boxL + boxW * t
+            val y = h * 0.08f + h * 0.84f * (1f - g)
+            if (k == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        drawPath(path, CurveYellow, style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round))
+    }
+}
+
+@Composable
+private fun SongLine(t: Track, durMs: Long) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        TrackCover(t.thumbnailUrl, 40.dp, 8.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(t.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                t.artist,
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.White.copy(alpha = 0.65f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Text(fmtMs(durMs), style = MaterialTheme.typography.bodyMedium)
     }
 }
 
@@ -218,14 +345,4 @@ private fun parseMs(s: String?): Long {
 private fun fmtMs(ms: Long): String {
     val sec = (ms / 1000L).coerceAtLeast(0L)
     return "%d:%02d".format(sec / 60, sec % 60)
-}
-
-@Composable
-private fun TimeStepper(label: String, valueMs: Long, stepMs: Long, minMs: Long, maxMs: Long, soft: Color, onChange: (Long) -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, style = MaterialTheme.typography.bodySmall, color = soft, modifier = Modifier.weight(1f))
-        TextButton(onClick = { onChange((valueMs - stepMs).coerceIn(minMs, maxOf(minMs, maxMs))) }) { Text("\u2212") }
-        Text(fmtMs(valueMs), style = MaterialTheme.typography.bodyMedium)
-        TextButton(onClick = { onChange((valueMs + stepMs).coerceIn(minMs, maxOf(minMs, maxMs))) }) { Text("+") }
-    }
 }

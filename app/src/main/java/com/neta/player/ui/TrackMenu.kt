@@ -134,6 +134,10 @@ fun TrackMenuHost(inSheet: Boolean = false) {
         toast(context, "Coming soon")
     }
 
+    if (TrackMenu.showCrossfade) {
+        CrossfadeSheet(track) { TrackMenu.hide() }
+        return
+    }
     val margin = with(LocalDensity.current) { 16.dp.roundToPx() }
     val touch = remember(track.videoId) { TrackMenu.touch }
     val anchor = remember(track.videoId) { TrackMenu.anchor }
