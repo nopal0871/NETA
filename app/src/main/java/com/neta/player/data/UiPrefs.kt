@@ -1,5 +1,8 @@
 package com.neta.player.data
 
+import com.neta.player.playback.CurvePreset
+import com.neta.player.playback.FadeCurve
+
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.compose.runtime.getValue
@@ -49,6 +52,10 @@ object UiPrefs {
     var crossfadeStyle by mutableStateOf(0) // 0 = Fade, 1 = Sweep, 2 = Curve crossfade
     var crossfadeCurve by mutableStateOf(0) // indeks preset FadeCurve
         private set
+    var crossfadeBezier by mutableStateOf(FadeCurve.Bezier(0.61f, 1f, 0.88f, 1f))
+        private set
+    var curvePresets by mutableStateOf<List<CurvePreset>>(emptyList())
+        private set
 
     fun init(context: Context) {
         if (prefs != null) return
@@ -71,7 +78,22 @@ object UiPrefs {
         crossfadeOn = p.getBoolean("crossfadeOn", false)
         crossfadeSec = p.getInt("crossfadeSec", 5)
         crossfadeStyle = p.getInt("crossfadeStyle", 0)
-        crossfadeCurve = p.getInt("crossfadeCurve", 0).coerceIn(0, 4)
+        crossfadeCurve = p.getInt("crossfadeCurve", 0).coerceIn(-1, 4)
+        p.getString("crossfadeBezier", null)?.split(",")?.mapNotNull { it.toFloatOrNull() }
+            ?.takeIf { it.size == 4 }?.let { crossfadeBezier = FadeCurve.Bezier(it[0], it[1], it[2], it[3]) }
+        FadeCurve.custom = crossfadeBezier
+        curvePresets = runCatching {
+            val arr = org.json.JSONArray(p.getString("curvePresets", "[]"))
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                val a = o.optJSONArray("b") ?: return@mapNotNull null
+                if (a.length() != 4) return@mapNotNull null
+                CurvePreset(
+                    o.optString("n", "Custom"),
+                    FadeCurve.Bezier(a.optDouble(0).toFloat(), a.optDouble(1).toFloat(), a.optDouble(2).toFloat(), a.optDouble(3).toFloat())
+                )
+            }
+        }.getOrDefault(emptyList())
     }
 
     fun chooseTheme(value: Int) {
@@ -154,6 +176,47 @@ object UiPrefs {
     fun chooseCrossfadeCurve(value: Int) {
         crossfadeCurve = value.coerceIn(0, 4)
         prefs?.edit()?.putInt("crossfadeCurve", crossfadeCurve)?.apply()
+    }
+
+    // Kurva sendiri (Bezier). preview = tanpa simpan (saat menggeser); saveCustomCurve = simpan.
+    fun previewCustomCurve(b: FadeCurve.Bezier) {
+        crossfadeCurve = FadeCurve.CUSTOM
+        crossfadeBezier = b
+        FadeCurve.custom = b
+    }
+
+    fun saveCustomCurve() {
+        val b = crossfadeBezier
+        prefs?.edit()
+            ?.putInt("crossfadeCurve", crossfadeCurve)
+            ?.putString("crossfadeBezier", "${b.x1},${b.y1},${b.x2},${b.y2}")
+            ?.apply()
+    }
+
+    fun addCurvePreset(name: String, b: FadeCurve.Bezier) {
+        val clean = name.trim().ifEmpty { "Custom ${curvePresets.size + 1}" }.take(24)
+        curvePresets = curvePresets + CurvePreset(clean, b)
+        previewCustomCurve(b)
+        saveCustomCurve()
+        persistCurvePresets()
+    }
+
+    fun deleteCurvePreset(index: Int) {
+        if (index !in curvePresets.indices) return
+        curvePresets = curvePresets.filterIndexed { i, _ -> i != index }
+        persistCurvePresets()
+    }
+
+    private fun persistCurvePresets() {
+        val arr = org.json.JSONArray()
+        curvePresets.forEach { p ->
+            arr.put(
+                org.json.JSONObject()
+                    .put("n", p.name)
+                    .put("b", org.json.JSONArray(listOf(p.b.x1.toDouble(), p.b.y1.toDouble(), p.b.x2.toDouble(), p.b.y2.toDouble())))
+            )
+        }
+        prefs?.edit()?.putString("curvePresets", arr.toString())?.apply()
     }
 
     fun chooseCrossfadeStyle(value: Int) {

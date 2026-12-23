@@ -262,6 +262,7 @@ object NetaPlayer {
     }
     private val innerTube by lazy { InnerTube(http) }
     internal fun lyricsInnerTube(): InnerTube = innerTube
+    fun isCrossfading(): Boolean = fading
     private val extractor by lazy {
         val store = RemotePlayerConfigStore(http, PlayerConfigRepository.disabled())
         InnerTubeExtractor(
