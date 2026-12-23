@@ -10,7 +10,7 @@ import androidx.compose.runtime.setValue
 object LyricsPrefs {
     val ALL = listOf(
         "SimpMusic", "BetterLyrics", "BiniLyrics", "lrc.red", "LyricsPlus",
-        "LRCLIB", "KuGou", "Unison", "Megalobiz"
+        "LRCLIB", "KuGou", "Unison", "YouTube Music", "Megalobiz", "YouTube captions"
     )
 
     var selected by mutableStateOf<String?>(null)

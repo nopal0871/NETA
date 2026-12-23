@@ -1,5 +1,9 @@
 package com.neta.player.data
 
+import com.metrolist.innertubex.models.YouTubeClient
+import com.metrolist.innertubex.transcriptCues
+import io.ktor.client.statement.bodyAsText
+
 import android.util.Base64
 import java.net.HttpURLConnection
 import java.net.URL
@@ -57,12 +61,14 @@ object LyricsRepo {
             "LRCLIB" to { t: String -> lrclib(t, artist, seconds) },
             "KuGou" to { t: String -> kugou(t, artist, seconds) },
             "Unison" to { t: String -> unison(t, artist, seconds) },
-            "Megalobiz" to { t: String -> megalobiz(t, artist) }
+            "Megalobiz" to { t: String -> megalobiz(t, artist) },
+            "YouTube Music" to { _: String -> ytMusic(track.videoId) },
+            "YouTube captions" to { _: String -> ytCaptions(track.videoId) }
         )
         val sources = LyricsPrefs.active().mapIndexedNotNull { index, name ->
             registry[name]?.let { fetch ->
                 // Tiap sumber mencoba varian judul berurutan sampai ada yang berhasil.
-                val variants = if (name == "SimpMusic") titles.take(1) else titles
+                val variants = if (name == "SimpMusic" || name == "YouTube Music" || name == "YouTube captions") titles.take(1) else titles
                 val run: () -> Lyrics? = { variants.firstNotNullOfOrNull { t -> fetch(t) } }
                 Triple(name, if (index < 3) 0L else if (index < 6) 1000L else 2500L, run)
             }
@@ -77,17 +83,22 @@ object LyricsRepo {
                 }
             }
             var plain: Lyrics? = null
+            var captions: Lyrics? = null
             var best: Lyrics? = null
             for ((name, job) in jobs) {
                 val got = withTimeoutOrNull(9000) { job.await() } ?: continue
                 val lyrics = got.copy(source = name)
+                if (name == "YouTube captions") {
+                    captions = lyrics
+                    continue
+                }
                 if (lyrics.synced) {
                     best = lyrics
                     break
                 }
                 if (plain == null) plain = lyrics
             }
-            best ?: plain
+            best ?: plain ?: captions
         } finally {
             scope.cancel()
         }
@@ -122,7 +133,9 @@ object LyricsRepo {
                 "LRCLIB" to { t: String -> lrclib(t, artist, seconds) },
                 "KuGou" to { t: String -> kugou(t, artist, seconds) },
                 "Unison" to { t: String -> unison(t, artist, seconds) },
-                "Megalobiz" to { t: String -> megalobiz(t, artist) }
+                "Megalobiz" to { t: String -> megalobiz(t, artist) },
+                "YouTube Music" to { _: String -> ytMusic(track.videoId) },
+                "YouTube captions" to { _: String -> ytCaptions(track.videoId) }
             )
             val out = java.util.Collections.synchronizedMap(HashMap<String, Lyrics?>())
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -130,7 +143,7 @@ object LyricsRepo {
                 LyricsPrefs.ALL.mapNotNull { name ->
                     val fetch = registry[name] ?: return@mapNotNull null
                     scope.async {
-                        val variants = if (name == "SimpMusic") titles.take(1) else titles
+                        val variants = if (name == "SimpMusic" || name == "YouTube Music" || name == "YouTube captions") titles.take(1) else titles
                         val work = scope.async {
                             runCatching { variants.firstNotNullOfOrNull { t -> fetch(t) } }.getOrNull()
                         }
@@ -290,6 +303,81 @@ object LyricsRepo {
         "live", "remix", "acoustic", "instrumental", "karaoke", "cover",
         "demo", "sped", "slowed", "reverb", "nightcore"
     )
+
+    // ---- YouTube Music (tab lirik) dan caption YouTube ----
+
+    private suspend fun ytClient(): com.metrolist.innertubex.InnerTube {
+        val tube = com.neta.player.playback.NetaPlayer.lyricsInnerTube()
+        if (tube.visitorData == null) {
+            runCatching { tube.visitorData = tube.fetchFreshVisitorData() }
+        }
+        return tube
+    }
+
+    private fun findLyricsBrowseId(node: Any?): String? {
+        when (node) {
+            is JSONObject -> {
+                val id = node.optString("browseId")
+                if (id.startsWith("MPLYt")) return id
+                val keys = node.keys()
+                while (keys.hasNext()) findLyricsBrowseId(node.opt(keys.next()))?.let { return it }
+            }
+            is org.json.JSONArray -> for (i in 0 until node.length()) findLyricsBrowseId(node.opt(i))?.let { return it }
+        }
+        return null
+    }
+
+    private fun findObject(node: Any?, key: String): JSONObject? {
+        when (node) {
+            is JSONObject -> {
+                node.optJSONObject(key)?.let { return it }
+                val keys = node.keys()
+                while (keys.hasNext()) findObject(node.opt(keys.next()), key)?.let { return it }
+            }
+            is org.json.JSONArray -> for (i in 0 until node.length()) findObject(node.opt(i), key)?.let { return it }
+        }
+        return null
+    }
+
+    // Lirik tab "Lyrics" di YouTube Music: teks polos (tanpa waktu).
+    private fun ytMusic(videoId: String): Lyrics? = kotlinx.coroutines.runBlocking<Lyrics?> {
+        val tube = ytClient()
+        val nextBody = runCatching { tube.next(YouTubeClient.WEB_REMIX, videoId).bodyAsText() }.getOrNull()
+            ?: return@runBlocking null
+        val browseId = findLyricsBrowseId(JSONObject(nextBody)) ?: return@runBlocking null
+        val body = runCatching { tube.browse(YouTubeClient.WEB_REMIX, browseId).bodyAsText() }.getOrNull()
+            ?: return@runBlocking null
+        val shelf = findObject(JSONObject(body), "musicDescriptionShelfRenderer") ?: return@runBlocking null
+        val runs = shelf.optJSONObject("description")?.optJSONArray("runs") ?: return@runBlocking null
+        val sb = StringBuilder()
+        for (i in 0 until runs.length()) sb.append(runs.optJSONObject(i)?.optString("text").orEmpty())
+        val text = sb.toString().trim()
+        if (text.length < 20) null else build("", text)
+    }
+
+    private fun isSoundCue(t: String): Boolean =
+        (t.startsWith("[") && t.endsWith("]")) ||
+            (t.startsWith("(") && t.endsWith(")")) ||
+            t.all { it == '\u266A' || it == '\u266B' || it == ' ' }
+
+    // Caption/transkrip berwaktu dari video yang sama. Cadangan terakhir.
+    private fun ytCaptions(videoId: String): Lyrics? = kotlinx.coroutines.runBlocking<Lyrics?> {
+        val tube = ytClient()
+        var cues: List<com.metrolist.innertubex.TranscriptCue> = emptyList()
+        for (client in listOf(YouTubeClient.WEB, YouTubeClient.WEB_REMIX)) {
+            cues = runCatching { tube.transcriptCues(client, videoId) }.getOrDefault(emptyList())
+            if (cues.isNotEmpty()) break
+        }
+        val rows = cues.mapNotNull { cue ->
+            val t = decodeEntities(cue.text.replace("\n", " ")).trim()
+            if (t.isEmpty() || isSoundCue(t)) null else cue.startMs to t
+        }.sortedBy { it.first }
+        if (rows.size < 8) return@runBlocking null
+        val lrc = rows.joinToString("\n") { (ms, t) ->
+            "[%02d:%02d.%02d]%s".format(ms / 60000L, (ms / 1000L) % 60L, (ms % 1000L) / 10L, t)
+        }
+        build(lrc, "")
+    }
 
     private fun norm(value: String): String =
         value.lowercase()
