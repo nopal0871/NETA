@@ -289,7 +289,14 @@ object NetaPlayer {
             ): androidx.media3.exoplayer.audio.AudioSink =
                 androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
                     .setEnableFloatOutput(enableFloatOutput)
-                    .setAudioProcessors(arrayOf<androidx.media3.common.audio.AudioProcessor>(sweep))
+                    .setAudioProcessors(arrayOf<androidx.media3.common.audio.AudioProcessor>(sweep, SpectrumTap(), EqProcessor()))
+                    .setAudioTrackBufferSizeProvider(
+                        androidx.media3.exoplayer.audio.DefaultAudioSink.DefaultAudioTrackBufferSizeProvider.Builder()
+                            .setMinPcmBufferDurationUs(100_000)
+                            .setMaxPcmBufferDurationUs(200_000)
+                            .setPcmBufferMultiplicationFactor(1)
+                            .build()
+                    )
                     .build()
         }
 
@@ -305,6 +312,7 @@ object NetaPlayer {
             .setLoadControl(deepBuffer())
             .build()
         sweeps[created] = sweep
+        Eq.init(context.applicationContext)
         created.setAudioAttributes(musicAttributes, focus)
         created.setHandleAudioBecomingNoisy(true)
         created.setWakeMode(C.WAKE_MODE_NETWORK)
