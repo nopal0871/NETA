@@ -128,7 +128,7 @@ fun HomeScreen() {
         else -> "Good night"
     }
 
-    LaunchedEffect(Unit) { Discover.load() }
+    LaunchedEffect(com.neta.player.data.YtAuth.loggedIn) { Discover.load() }
 
     // "Made for you": campuran beberapa benih (lagu terbaru + selera sebelumnya), bukan hanya lagu terakhir.
     val seedIds = homeSeeds(recent, favorites)

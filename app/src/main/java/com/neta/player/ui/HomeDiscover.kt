@@ -22,9 +22,26 @@ internal object Discover {
         private set
 
     private var running = false
+    private var personal = false
+    private val topicTitles by lazy { topics.map { it.first }.toSet() }
 
     suspend fun load() {
-        if (running || shelves.size == topics.size) return
+        if (running) return
+        val login = com.neta.player.data.YtAuth.loggedIn
+        if (login && !personal) {
+            val mine = withContext(Dispatchers.IO) {
+                runCatching { com.neta.player.data.YtAccount.homeShelves() }.getOrDefault(emptyList())
+            }
+            if (mine.isNotEmpty()) {
+                personal = true
+                shelves = mine.filter { it.first !in topicTitles }.distinctBy { it.first } +
+                    shelves.filter { it.first in topicTitles }
+            }
+        } else if (!login && personal) {
+            personal = false
+            shelves = shelves.filter { it.first in topicTitles }
+        }
+        if (shelves.count { it.first in topicTitles } == topics.size) return
         running = true
         try {
             for ((title, query) in topics) {

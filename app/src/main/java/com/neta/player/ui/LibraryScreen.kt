@@ -46,7 +46,8 @@ fun LibraryScreen() {
             modifier = Modifier.padding(vertical = 12.dp)
         )
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("Favorites", "Recent", "Playlists", "Downloads").forEachIndexed { index, label ->
+            (listOf("Favorites", "Recent", "Playlists", "Downloads") +
+                (if (com.neta.player.data.YtAuth.loggedIn) listOf("YouTube Music") else emptyList())).forEachIndexed { index, label ->
                 FilterChip(selected = tab == index, onClick = { tab = index }, label = { Text(label) })
             }
         }
@@ -67,6 +68,7 @@ fun LibraryScreen() {
                     }
                 }
             }
+            4 -> YtLibraryTab()
             else -> {
                 val tracks = when (tab) {
                     1 -> LibraryStore.history
