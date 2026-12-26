@@ -244,9 +244,9 @@ object LyricsRepo {
     }
 
     private val plusHosts = listOf(
+        "https://lyricsplus.binimum.org",
         "https://lyricsplus.prjktla.my.id",
         "https://lyricsplus.atomix.one",
-        "https://lyricsplus.binimum.org",
         "https://lyricsplus.prjktla.workers.dev",
         "https://lyricsplus-seven.vercel.app",
         "https://lyrics-plus-backend.vercel.app"
@@ -614,6 +614,8 @@ object LyricsRepo {
         connection.setRequestProperty("Accept", accept)
         return try {
             if (connection.responseCode == 200) connection.inputStream.bufferedReader().use { it.readText() } else null
+        } catch (e: Exception) {
+            null
         } finally {
             connection.disconnect()
         }
