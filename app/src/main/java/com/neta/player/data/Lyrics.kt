@@ -217,17 +217,47 @@ object LyricsRepo {
         return build(text(item, "syncedLyrics"), text(item, "plainLyrics"))
     }
 
+    // KuGou: cari lagunya di katalog (dapat hash) lalu ambil lirik berdasarkan hash;
+    // cadangan: cari lirik langsung dengan kata kunci.
     private fun kugou(title: String, artist: String, seconds: Int): Lyrics? {
         val keyword = enc("$artist $title")
+        val songs = httpGet(
+            "https://mobileservice.kugou.com/api/v3/search/song?format=json&page=1&pagesize=10&keyword=$keyword"
+        )
+        val infos = runCatching { JSONObject(songs ?: "").optJSONObject("data")?.optJSONArray("info") }.getOrNull()
+        if (infos != null) {
+            val wantTitle = norm(title)
+            val wantArtists = artistSet(artist)
+            val hashes = (0 until infos.length()).mapNotNull { infos.optJSONObject(it) }.filter { o ->
+                val d = o.optInt("duration", 0)
+                val name = norm(o.optString("songname"))
+                val nameOk = (name.isNotEmpty() && wantTitle.isNotEmpty() && (name.contains(wantTitle) || wantTitle.contains(name))) ||
+                    artistSet(o.optString("singername")).intersect(wantArtists).isNotEmpty()
+                o.optString("hash").isNotEmpty() && nameOk && (seconds <= 0 || d <= 0 || Math.abs(d - seconds) <= 4)
+            }.sortedBy { if (seconds > 0) Math.abs(it.optInt("duration", seconds) - seconds) else 0 }
+                .map { it.optString("hash") }
+                .take(3)
+            for (hash in hashes) {
+                val search = httpGet(
+                    "https://lyrics.kugou.com/search?ver=1&man=yes&client=pc&hash=${enc(hash)}"
+                ) ?: continue
+                kugouFirst(search, 0, 0)?.let { return it }
+            }
+        }
         val duration = if (seconds > 0) "&duration=${seconds * 1000}" else ""
         val search = httpGet(
             "https://lyrics.kugou.com/search?ver=1&man=yes&client=pc&keyword=$keyword$duration"
         ) ?: return null
-        val candidates = JSONObject(search).optJSONArray("candidates") ?: return null
+        return kugouFirst(search, seconds, 3)
+    }
+
+    // Ambil kandidat pertama yang bisa diunduh dari hasil pencarian lirik KuGou.
+    private fun kugouFirst(search: String, seconds: Int, tolerance: Int): Lyrics? {
+        val candidates = runCatching { JSONObject(search).optJSONArray("candidates") }.getOrNull() ?: return null
         for (i in 0 until candidates.length()) {
-            val c = candidates.getJSONObject(i)
+            val c = candidates.optJSONObject(i) ?: continue
             val ms = c.optLong("duration", 0L)
-            if (seconds > 0 && ms > 0 && Math.abs(ms / 1000 - seconds) > 3) continue
+            if (tolerance > 0 && seconds > 0 && ms > 0 && Math.abs(ms / 1000 - seconds) > tolerance) continue
             val id = c.optString("id")
             val key = c.optString("accesskey")
             if (id.isEmpty() || key.isEmpty()) continue
@@ -235,7 +265,7 @@ object LyricsRepo {
                 "https://lyrics.kugou.com/download?ver=1&client=pc&id=${enc(id)}" +
                     "&accesskey=${enc(key)}&fmt=lrc&charset=utf8"
             ) ?: continue
-            val content = JSONObject(download).optString("content")
+            val content = runCatching { JSONObject(download).optString("content") }.getOrDefault("")
             if (content.isEmpty()) continue
             val lrc = String(Base64.decode(content, Base64.DEFAULT), Charsets.UTF_8).removePrefix("\uFEFF")
             build(lrc, "")?.let { return it }
