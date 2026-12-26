@@ -29,12 +29,36 @@ fun ProfileScreen() {
     var showAudio by rememberSaveable { mutableStateOf(false) }
     var showPlayback by rememberSaveable { mutableStateOf(false) }
     var showCrossfade by rememberSaveable { mutableStateOf(false) }
+    var showLogin by rememberSaveable { mutableStateOf(false) }
+    var showLogout by rememberSaveable { mutableStateOf(false) }
+    com.neta.player.data.YtAuth.init(androidx.compose.ui.platform.LocalContext.current)
+    androidx.compose.runtime.LaunchedEffect(com.neta.player.data.YtAuth.loggedIn) {
+        com.neta.player.data.YtAuth.refreshName()
+    }
 
     BackHandler(enabled = showDeveloper) { showDeveloper = false }
     BackHandler(enabled = showSettings) { showSettings = false }
     BackHandler(enabled = showAudio) { showAudio = false }
     BackHandler(enabled = showPlayback) { showPlayback = false }
+    BackHandler(enabled = showLogin) { showLogin = false }
 
+    if (showLogout) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showLogout = false },
+            title = { androidx.compose.material3.Text("YouTube Music") },
+            text = { androidx.compose.material3.Text("Sign out? Your personal Home and library will be hidden. NETA keeps working without an account.") },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    com.neta.player.data.YtAuth.logout(); showLogout = false
+                }) { androidx.compose.material3.Text("Sign out") }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { showLogout = false }) {
+                    androidx.compose.material3.Text("Cancel")
+                }
+            }
+        )
+    }
     if (showDeveloper) {
         DeveloperScreen(onBack = { showDeveloper = false })
     } else if (showSettings) {
@@ -43,6 +67,8 @@ fun ProfileScreen() {
         AudioQualityScreen(onBack = { showAudio = false })
     } else if (showPlayback) {
         PlaybackScreen(onBack = { showPlayback = false })
+    } else if (showLogin) {
+        YtLoginScreen(onClose = { showLogin = false })
     } else if (showCrossfade) {
         CrossfadeScreen(onBack = { showCrossfade = false })
     } else {
@@ -58,6 +84,9 @@ fun ProfileScreen() {
             }
             Item("Crossfade", com.neta.player.data.UiPrefs.crossfadeSummary()) {
                 showCrossfade = true
+            }
+            Item("YouTube Music", com.neta.player.data.YtAuth.summary()) {
+                if (com.neta.player.data.YtAuth.loggedIn) showLogout = true else showLogin = true
             }
             Item("Playback log", "Share events to track the repeat bug") {
                 com.neta.player.playback.NetaPlayer.shareLog()
