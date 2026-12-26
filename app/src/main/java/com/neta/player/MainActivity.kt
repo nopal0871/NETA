@@ -32,6 +32,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) handleLink(intent)
         LibraryStore.init(this)
+        com.neta.player.data.YtAuth.init(this)
+        com.neta.player.data.YtSync.init(this)
         com.neta.player.data.UiPrefs.init(this)
         com.neta.player.playback.NetaPlayer.restore(this)
         if (android.os.Build.VERSION.SDK_INT >= 33 &&

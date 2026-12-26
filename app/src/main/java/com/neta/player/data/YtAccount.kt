@@ -13,12 +13,15 @@ object YtAccount {
 
     class YtPlaylist(val id: String, val title: String, val info: String)
 
-    private fun post(path: String, body: JSONObject): JSONObject? {
+    @Volatile var lastCode = 0
+
+    private fun post(path: String, body: JSONObject, query: String = ""): JSONObject? {
+        lastCode = -1
         if (!YtAuth.loggedIn) return null
         val client = JSONObject().put("clientName", "WEB_REMIX").put("clientVersion", V)
             .put("hl", "en").put("gl", "ID")
         body.put("context", JSONObject().put("client", client))
-        val c = URL("${YtAuth.ORIGIN}/youtubei/v1/$path?prettyPrint=false").openConnection() as HttpURLConnection
+        val c = URL("${YtAuth.ORIGIN}/youtubei/v1/$path?prettyPrint=false$query").openConnection() as HttpURLConnection
         try {
             c.requestMethod = "POST"
             c.connectTimeout = 10000
@@ -30,8 +33,10 @@ object YtAccount {
             c.setRequestProperty("X-YouTube-Client-Version", V)
             YtAuth.apply(c)
             c.outputStream.use { it.write(body.toString().toByteArray()) }
-            if (c.responseCode != 200) return null
-            return JSONObject(c.inputStream.bufferedReader().use { it.readText() })
+            lastCode = c.responseCode
+            if (lastCode != 200) return null
+            val raw = c.inputStream.bufferedReader().use { it.readText() }
+            return runCatching { JSONObject(raw) }.getOrElse { JSONObject() }
         } finally {
             c.disconnect()
         }
@@ -133,6 +138,37 @@ object YtAccount {
         items(root, out)
         return out.distinctBy { it.videoId }
     }
+
+    private fun token(n: Any?): String? {
+        if (n is JSONObject) {
+            n.optJSONObject("continuationCommand")?.optString("token")?.takeIf { it.isNotBlank() }?.let { return it }
+            n.optJSONObject("nextContinuationData")?.optString("continuation")?.takeIf { it.isNotBlank() }?.let { return it }
+            for (k in n.keys()) token(n.opt(k))?.let { return it }
+        } else if (n is JSONArray) {
+            for (i in 0 until n.length()) token(n.opt(i))?.let { return it }
+        }
+        return null
+    }
+
+    // Semua Liked songs (berhalaman). Boolean = daftar lengkap terunduh.
+    fun likedAll(): Pair<List<Track>, Boolean> {
+        var root = post("browse", JSONObject().put("browseId", "VLLM")) ?: return emptyList<Track>() to false
+        val out = mutableListOf<Track>()
+        var last: String? = null
+        var pages = 0
+        while (true) {
+            items(root, out)
+            val t = token(root) ?: return out.distinctBy { it.videoId } to true
+            if (t == last || ++pages > 60) return out.distinctBy { it.videoId } to false
+            last = t
+            root = post("browse", JSONObject().put("continuation", t), "&ctoken=$t&continuation=$t&type=next")
+                ?: return out.distinctBy { it.videoId } to false
+        }
+    }
+
+    fun rate(videoId: String, like: Boolean): Boolean = runCatching {
+        post(if (like) "like/like" else "like/removelike", JSONObject().put("target", JSONObject().put("videoId", videoId))) != null
+    }.getOrDefault(false)
 
     fun playlists(): List<YtPlaylist> {
         val root = post("browse", JSONObject().put("browseId", "FEmusic_liked_playlists")) ?: return emptyList()

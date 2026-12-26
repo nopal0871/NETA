@@ -38,6 +38,16 @@ object LibraryStore {
             listOf(track) + favorites
         }
         write("favorites", favorites)
+        YtSync.like(track.videoId, isFavorite(track.videoId))
+    }
+
+    // Dipakai sinkron YouTube Music: tambah/hapus favorit dari akun tanpa memicu sinkron balik.
+    fun mergeFavorites(add: List<Track>, removeIds: Set<String>) {
+        val keep = favorites.filter { it.videoId !in removeIds }
+        val extra = add.filter { a -> keep.none { it.videoId == a.videoId } }
+        if (extra.isEmpty() && keep.size == favorites.size) return
+        favorites = keep + extra
+        write("favorites", favorites)
     }
 
     fun addHistory(track: Track) {

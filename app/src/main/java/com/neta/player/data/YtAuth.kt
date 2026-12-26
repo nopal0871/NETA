@@ -56,12 +56,14 @@ object YtAuth {
     fun save(cookies: String) {
         runCatching { prefs?.edit()?.putString("c", encrypt(cookies))?.apply() }
         cookie = cookies
+        YtSync.kick()
     }
 
     fun logout() {
         prefs?.edit()?.remove("c")?.apply()
         cookie = null
         name = null
+        YtSync.reset()
         CookieManager.getInstance().removeAllCookies(null)
         CookieManager.getInstance().flush()
     }
