@@ -327,6 +327,7 @@ object NetaPlayer {
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 if (created !== player) return
+                resetSpeedPitch()
                 dbg("transition reason=$reason media=${mediaItem?.mediaId} current=${current?.videoId} prepared=$preparedId")
                 if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED &&
                     mediaItem?.mediaId == preparedId
@@ -865,6 +866,7 @@ object NetaPlayer {
     }
 
     private fun advanced() {
+        resetSpeedPitch()
         val track = queue.firstOrNull { it.videoId == preparedId } ?: return
         dbg("advanced -> ${track.videoId}")
         preparedId = null
@@ -945,6 +947,24 @@ object NetaPlayer {
             android.content.Intent.createChooser(send, "Share log")
                 .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
         )
+    }
+
+    val speedState = androidx.compose.runtime.mutableFloatStateOf(1f)
+    val pitchState = androidx.compose.runtime.mutableIntStateOf(0)
+
+    // Kecepatan dan nada hanya untuk lagu yang sedang diputar; kembali normal saat lagu berganti.
+    fun setSpeedPitch(speed: Float, semitones: Int) {
+        speedState.floatValue = speed
+        pitchState.intValue = semitones
+        val ratio = Math.pow(2.0, semitones / 12.0).toFloat()
+        player?.setPlaybackParameters(androidx.media3.common.PlaybackParameters(speed, ratio))
+    }
+
+    fun resetSpeedPitch() {
+        if (speedState.floatValue == 1f && pitchState.intValue == 0) return
+        speedState.floatValue = 1f
+        pitchState.intValue = 0
+        for (p in sweeps.keys.toList()) p.setPlaybackParameters(androidx.media3.common.PlaybackParameters.DEFAULT)
     }
 
     fun position(): Long = player?.currentPosition ?: 0L
