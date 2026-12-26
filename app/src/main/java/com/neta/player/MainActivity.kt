@@ -9,9 +9,28 @@ import com.neta.player.ui.NetaApp
 import com.neta.player.ui.theme.NetaTheme
 
 class MainActivity : ComponentActivity() {
+    // Link YouTube / YouTube Music yang diketuk atau dibagikan ke NETA.
+    private fun handleLink(intent: android.content.Intent?) {
+        if (intent == null || intent.getBooleanExtra("neta_handled", false)) return
+        val text = when (intent.action) {
+            android.content.Intent.ACTION_VIEW -> intent.dataString
+            android.content.Intent.ACTION_SEND -> intent.getStringExtra(android.content.Intent.EXTRA_TEXT)
+            else -> null
+        } ?: return
+        intent.putExtra("neta_handled", true)
+        com.neta.player.data.LinkOpen.open(applicationContext, text)
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleLink(intent)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) handleLink(intent)
         LibraryStore.init(this)
         com.neta.player.data.UiPrefs.init(this)
         com.neta.player.playback.NetaPlayer.restore(this)
