@@ -1061,6 +1061,13 @@ object NetaPlayer {
     }
 
     private suspend fun resolveWith(videoId: String, quality: AudioQuality): ExtractedStream {
+        val ytCookie = com.neta.player.data.YtAuth.cookie
+        if (innerTube.cookie != ytCookie) {
+            innerTube.cookie = ytCookie
+            innerTube.useLoginForBrowse = ytCookie != null
+            innerTube.visitorData = null
+            dbg("auth: ${if (ytCookie != null) "login" else "anon"}")
+        }
         if (innerTube.visitorData == null) innerTube.visitorData = innerTube.fetchFreshVisitorData()
         return extractor.extract(
             videoId = videoId,
