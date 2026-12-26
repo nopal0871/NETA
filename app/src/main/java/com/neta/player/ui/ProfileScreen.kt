@@ -92,7 +92,7 @@ fun ProfileScreen() {
                 Item(
                     "Sync with YouTube Music",
                     if (com.neta.player.data.YtSync.enabled) "On: likes sync both ways" else "Off: likes stay on this device"
-                ) { com.neta.player.data.YtSync.setEnabled(!com.neta.player.data.YtSync.enabled) }
+                ) { com.neta.player.data.YtSync.turn(!com.neta.player.data.YtSync.enabled) }
             }
             Item("Playback log", "Share events to track the repeat bug") {
                 com.neta.player.playback.NetaPlayer.shareLog()

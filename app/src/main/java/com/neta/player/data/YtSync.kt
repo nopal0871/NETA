@@ -40,7 +40,7 @@ object YtSync {
         }
     }
 
-    fun setEnabled(on: Boolean) {
+    fun turn(on: Boolean) {
         enabled = on
         prefs?.edit()?.putBoolean("on", on)?.apply()
         if (on) kick()
