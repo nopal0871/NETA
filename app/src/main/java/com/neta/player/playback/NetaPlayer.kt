@@ -291,7 +291,7 @@ object NetaPlayer {
                     .setEnableFloatOutput(enableFloatOutput)
                     .setAudioProcessors(arrayOf<androidx.media3.common.audio.AudioProcessor>(sweep, SpectrumTap(), EqProcessor()))
                     .setAudioTrackBufferSizeProvider(
-                        androidx.media3.exoplayer.audio.DefaultAudioSink.DefaultAudioTrackBufferSizeProvider.Builder()
+                        androidx.media3.exoplayer.audio.DefaultAudioTrackBufferSizeProvider.Builder()
                             .setMinPcmBufferDurationUs(100_000)
                             .setMaxPcmBufferDurationUs(200_000)
                             .setPcmBufferMultiplicationFactor(1)
