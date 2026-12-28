@@ -46,6 +46,23 @@ fun PlaybackScreen(onBack: () -> Unit) {
             "Shows the audio format and bitrate in use, such as Opus \u00B7 160 kbps, in Now Playing.",
             UiPrefs.showQuality
         ) { UiPrefs.chooseShowQuality(it) }
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Double-tap skip", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                Text("${UiPrefs.skipSec} s", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text(
+                "Double-tap the left or right side of the cover in Now Playing to go back or forward.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            androidx.compose.material3.Slider(
+                value = UiPrefs.skipSec.toFloat(),
+                onValueChange = { UiPrefs.chooseSkipSec(Math.round(it)) },
+                valueRange = 5f..30f,
+                steps = 24
+            )
+        }
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text("Lyrics position", style = MaterialTheme.typography.titleMedium)
             AlignRow("Left", UiPrefs.lyricsAlign == 0) { UiPrefs.chooseLyricsAlign(0) }

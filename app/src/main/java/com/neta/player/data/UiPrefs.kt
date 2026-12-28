@@ -40,6 +40,8 @@ object UiPrefs {
         private set
     var qualityDownload by mutableStateOf(1)
         private set
+    var skipSec by mutableStateOf(10)
+        private set
     var showBestPart by mutableStateOf(true)
         private set
     var showQuality by mutableStateOf(true)
@@ -72,6 +74,7 @@ object UiPrefs {
         qualityData = p.getInt("qData", 0)
         qualityDownload = p.getInt("qDownload", 1)
         showBestPart = p.getBoolean("bestPart", true)
+        skipSec = p.getInt("skipSec", 10).coerceIn(5, 30)
         showQuality = p.getBoolean("showQuality", true)
         lyricsAlign = p.getInt("lyricsAlign", 0)
         lyricsStyle = p.getInt("lyricsStyle", 0)
@@ -145,6 +148,11 @@ object UiPrefs {
     fun chooseQualityDownload(value: Int) {
         qualityDownload = value
         prefs?.edit()?.putInt("qDownload", value)?.apply()
+    }
+
+    fun chooseSkipSec(value: Int) {
+        skipSec = value.coerceIn(5, 30)
+        prefs?.edit()?.putInt("skipSec", skipSec)?.apply()
     }
 
     fun chooseShowBestPart(value: Boolean) {

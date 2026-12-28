@@ -171,6 +171,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
     }
 
     val pager = rememberPagerState(initialPage = index.coerceAtLeast(0)) { items.size.coerceAtLeast(1) }
+    val skipFlash = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
     // Pager hanya boleh memutar lagu bila PENGGUNA yang menggesernya atau mengetuk cover samping.
     // Gerakan yang dipicu pemutar (menyusul lagu otomatis) tidak boleh memutar apa pun.
     val userAt = remember { LongArray(1) }
@@ -334,7 +335,18 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                     visible = showLyrics, enter = slowIn, exit = slowOut
                 ) { titleRow(true) }
                 Box(
-                    Modifier.weight(1f).fillMaxWidth().pointerInput(Unit) {
+                    Modifier.weight(1f).fillMaxWidth().pointerInput(com.neta.player.data.UiPrefs.skipSec, showLyrics) {
+                        if (!showLyrics) detectTapGestures(onDoubleTap = { o ->
+                            val back = o.x < size.width / 2f
+                            val sec = com.neta.player.data.UiPrefs.skipSec
+                            NetaPlayer.skipBy(if (back) -sec * 1000L else sec * 1000L)
+                            skipFlash.value = (if (back) "-" else "+") + sec + " s"
+                            scope.launch {
+                                kotlinx.coroutines.delay(700)
+                                skipFlash.value = null
+                            }
+                        })
+                    }.pointerInput(Unit) {
                         detectVerticalDragGestures(
                             onDragStart = { swipeUp = 0f },
                             onDragEnd = { if (swipeUp > 80.dp.toPx()) showQueue = true }
@@ -382,6 +394,17 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                         }
                     }
                 }
+                }
+                skipFlash.value?.let { label ->
+                    Text(
+                        label,
+                        color = Color.White,
+                        modifier = Modifier
+                            .align(if (label.startsWith("-")) Alignment.CenterStart else Alignment.CenterEnd)
+                            .padding(horizontal = 28.dp)
+                            .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(50))
+                            .padding(horizontal = 14.dp, vertical = 8.dp)
+                    )
                 }
                 }
 

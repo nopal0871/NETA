@@ -967,6 +967,14 @@ object NetaPlayer {
         for (p in sweeps.keys.toList()) p.setPlaybackParameters(androidx.media3.common.PlaybackParameters.DEFAULT)
     }
 
+    // Lompat relatif (double-tap di cover), tidak melewati awal atau akhir lagu.
+    fun skipBy(deltaMs: Long) {
+        val p = player ?: return
+        val dur = p.duration
+        val top = if (dur > 0) (dur - 500).coerceAtLeast(0) else Long.MAX_VALUE
+        seekTo((p.currentPosition + deltaMs).coerceIn(0L, top))
+    }
+
     fun position(): Long = player?.currentPosition ?: 0L
 
     fun duration(): Long = player?.duration?.takeIf { it > 0 } ?: 0L
