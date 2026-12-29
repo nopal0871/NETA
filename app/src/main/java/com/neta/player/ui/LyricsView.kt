@@ -136,9 +136,11 @@ internal fun LyricsView(lyrics: Lyrics?, loading: Boolean, modifier: Modifier = 
                 style = MaterialTheme.typography.labelMedium,
                 color = Color.White.copy(alpha = 0.7f),
                 modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(horizontal = 24.dp, vertical = 8.dp)
+                    .align(Alignment.TopEnd)
+                    .padding(end = 20.dp, top = 8.dp)
+                    .background(Color.Black.copy(alpha = 0.35f), RoundedCornerShape(50))
                     .clickable { showCard = true }
+                    .padding(horizontal = 14.dp, vertical = 8.dp)
             )
             val song = NetaPlayer.current
             if (showCard && song != null) LyricCardSheet(song, lyrics) { showCard = false }

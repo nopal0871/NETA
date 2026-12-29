@@ -50,16 +50,16 @@ internal fun LyricCardSheet(track: Track, lyrics: Lyrics, onDismiss: () -> Unit)
         if (!lyrics.synced) 0
         else lines.indexOfLast { it.timeMs <= NetaPlayer.position() }.coerceAtLeast(0)
     }
-    var first by remember { mutableIntStateOf(start) }
-    var last by remember { mutableIntStateOf(start) }
+    var picked by remember { mutableStateOf(setOf(start)) }
     var art by remember { mutableStateOf<Bitmap?>(null) }
     var card by remember { mutableStateOf<Bitmap?>(null) }
-    var note by remember { mutableStateOf("Tap the first line, then the last one (up to 5)") }
+    var note by remember { mutableStateOf("Tap lines one by one (up to 5). Tap again to remove.") }
 
     LaunchedEffect(track.videoId) { art = withContext(Dispatchers.IO) { LyricCard.cover(track.thumbnailUrl) } }
-    LaunchedEffect(first, last, art) {
-        val picked = lines.subList(first, last + 1).map { it.text }
-        card = withContext(Dispatchers.Default) { LyricCard.render(track, art, picked) }
+    LaunchedEffect(picked, art) {
+        val chosen = picked.sorted().mapNotNull { lines.getOrNull(it)?.text }
+        card = if (chosen.isEmpty()) null
+        else withContext(Dispatchers.Default) { LyricCard.render(track, art, chosen) }
     }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -80,16 +80,14 @@ internal fun LyricCardSheet(track: Track, lyrics: Lyrics, onDismiss: () -> Unit)
                 state = androidx.compose.foundation.lazy.rememberLazyListState(start)
             ) {
                 itemsIndexed(lines) { i, line ->
-                    val on = i in first..last
+                    val on = i in picked
                     Text(
-                        line.text,
+                        (if (on) "\u2713  " else "     ") + line.text,
                         color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground,
                         modifier = Modifier.fillMaxWidth().clickable {
-                            if (first == last && i > first && i - first < 5) last = i
-                            else {
-                                first = i
-                                last = i
-                            }
+                            if (on) picked = picked - i
+                            else if (picked.size < 5) picked = picked + i
+                            else note = "Up to 5 lines. Tap a checked line to remove it."
                         }.padding(vertical = 10.dp)
                     )
                 }
