@@ -68,6 +68,7 @@ object TrackMenu {
         private set
     var showCrossfade by mutableStateOf(false)
     var showSpeed by mutableStateOf(false)
+    var showArtist by mutableStateOf(false)
         private set
     var sheetOpen by mutableStateOf(false)
         private set
@@ -91,6 +92,7 @@ object TrackMenu {
     val addState = androidx.compose.runtime.mutableStateOf<Track?>(null)
 
     fun show(track: Track) {
+        showArtist = false
         showSpeed = false
         showCrossfade = false
         showInfo = false
@@ -100,6 +102,7 @@ object TrackMenu {
     }
 
     fun hide() {
+        showArtist = false
         showSpeed = false
         showCrossfade = false
         showSleep = false
@@ -109,6 +112,10 @@ object TrackMenu {
 
     fun openSleep() {
         showSleep = true
+    }
+
+    fun openArtist() {
+        showArtist = true
     }
 
     fun openSpeed() {
@@ -143,6 +150,10 @@ fun TrackMenuHost(inSheet: Boolean = false) {
 
     if (TrackMenu.showCrossfade) {
         CrossfadeSheet(track) { TrackMenu.hide() }
+        return
+    }
+    if (TrackMenu.showArtist) {
+        ArtistScreen(track.artist) { TrackMenu.hide() }
         return
     }
     if (TrackMenu.showSpeed) {
@@ -281,7 +292,7 @@ fun TrackMenuHost(inSheet: Boolean = false) {
                     }
                     MenuRow("cache", "Remove from cache") { soon() }
                     Rule()
-                    MenuRow("artist", "Open artist") { soon() }
+                    MenuRow("artist", "Open artist") { TrackMenu.openArtist() }
                     MenuRow("info", "Song info") { TrackMenu.openInfo() }
                     if (NetaPlayer.current?.videoId == track.videoId) {
                         val on = NetaPlayer.sleepEndsAt > 0L || NetaPlayer.sleepAtTrackEnd
