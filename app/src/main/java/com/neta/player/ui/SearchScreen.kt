@@ -108,7 +108,7 @@ fun SearchScreen() {
         }
 
         val loading = state.submitted.isNotEmpty() && state.loaded != state.submitted
-        val showHints = state.query.trim() != state.submitted
+        val showHints = state.query.isBlank() || state.query.trim() != state.submitted
         if (showHints) {
             if (state.query.isBlank() && com.neta.player.data.SearchHistory.items.isEmpty()) {
                 Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
