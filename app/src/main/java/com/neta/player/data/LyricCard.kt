@@ -40,7 +40,7 @@ object LyricCard {
         return Rect(x, y, x + s, y + s)
     }
 
-    private fun logo(c: Canvas, x: Float, y: Float, s: Float) {
+    internal fun logo(c: Canvas, x: Float, y: Float, s: Float) {
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
         p.shader = LinearGradient(x, y, x + s, y + s, 0xFF7C4DFF.toInt(), 0xFF00C8D7.toInt(), Shader.TileMode.CLAMP)
         c.drawRoundRect(RectF(x, y, x + s, y + s), s * 0.26f, s * 0.26f, p)

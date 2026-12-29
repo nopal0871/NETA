@@ -32,6 +32,8 @@ fun ProfileScreen() {
     var showLogin by rememberSaveable { mutableStateOf(false) }
     var showLogout by rememberSaveable { mutableStateOf(false) }
     var showEq by rememberSaveable { mutableStateOf(false) }
+    var showPhoto by rememberSaveable { mutableStateOf(false) }
+    if (showPhoto) PhotoSongScreen { showPhoto = false }
     com.neta.player.data.YtAuth.init(androidx.compose.ui.platform.LocalContext.current)
     androidx.compose.runtime.LaunchedEffect(com.neta.player.data.YtAuth.loggedIn) {
         com.neta.player.data.YtAuth.refreshName()
@@ -86,6 +88,7 @@ fun ProfileScreen() {
             Item("Playback", "Best part, audio quality badge") {
                 showPlayback = true
             }
+            Item("Photo + song", "Put a song card on your photo") { showPhoto = true }
             Item("Equalizer", com.neta.player.playback.Eq.summary()) { showEq = true }
             Item("Crossfade", com.neta.player.data.UiPrefs.crossfadeSummary()) {
                 showCrossfade = true
