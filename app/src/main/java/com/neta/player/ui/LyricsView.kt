@@ -112,6 +112,7 @@ private fun lyricIndex(lyrics: Lyrics): Int {
 @Composable
 internal fun LyricsView(lyrics: Lyrics?, loading: Boolean, modifier: Modifier = Modifier) {
     var showSources by remember { mutableStateOf(false) }
+    var showCard by remember { mutableStateOf(false) }
     Box(modifier, contentAlignment = Alignment.Center) {
         when {
             lyrics != null && lyrics.lines.isNotEmpty() -> LyricsList(lyrics)
@@ -128,6 +129,19 @@ internal fun LyricsView(lyrics: Lyrics?, loading: Boolean, modifier: Modifier = 
             NetaPlayer.current?.videoId?.let {
                 OffsetControl(it, Modifier.align(Alignment.BottomEnd).padding(end = 24.dp, bottom = 40.dp))
             }
+        }
+        if (lyrics != null && lyrics.lines.isNotEmpty()) {
+            Text(
+                "Share ▾",
+                style = MaterialTheme.typography.labelMedium,
+                color = Color.White.copy(alpha = 0.7f),
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(horizontal = 24.dp, vertical = 8.dp)
+                    .clickable { showCard = true }
+            )
+            val song = NetaPlayer.current
+            if (showCard && song != null) LyricCardSheet(song, lyrics) { showCard = false }
         }
         Text(
             "Sources ▾",
