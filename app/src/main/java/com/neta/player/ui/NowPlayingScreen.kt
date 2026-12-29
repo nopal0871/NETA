@@ -336,16 +336,48 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                 ) { titleRow(true) }
                 Box(
                     Modifier.weight(1f).fillMaxWidth().pointerInput(com.neta.player.data.UiPrefs.skipSec, showLyrics) {
-                        if (!showLyrics) detectTapGestures(onDoubleTap = { o ->
-                            val back = o.x < size.width / 2f
-                            val sec = com.neta.player.data.UiPrefs.skipSec
-                            NetaPlayer.skipBy(if (back) -sec * 1000L else sec * 1000L)
-                            skipFlash.value = (if (back) "-" else "+") + sec + " s"
-                            scope.launch {
-                                kotlinx.coroutines.delay(700)
-                                skipFlash.value = null
+                        if (!showLyrics) {
+                            // 0 = di luar kartu, -1/1 = kartu samping, 2 = di dalam cover tengah.
+                            fun zone(o: androidx.compose.ui.geometry.Offset): Int {
+                                val half = cardSize.toPx() / 2f
+                                val cx = size.width / 2f
+                                val cy = size.height / 2f
+                                if (kotlin.math.abs(o.y - cy) > half) return 0
+                                return when {
+                                    o.x < cx - half -> -1
+                                    o.x > cx + half -> 1
+                                    else -> 2
+                                }
                             }
-                        })
+                            fun pick(z: Int) {
+                                val target = (pager.currentPage + z).coerceIn(0, items.size - 1)
+                                if (target != pager.currentPage) {
+                                    userAt[0] = android.os.SystemClock.uptimeMillis()
+                                    scope.launch { pager.animateScrollToPage(target) }
+                                }
+                            }
+                            detectTapGestures(
+                                onTap = { o ->
+                                    val z = zone(o)
+                                    if (z == -1 || z == 1) pick(z)
+                                },
+                                onDoubleTap = { o ->
+                                    val z = zone(o)
+                                    if (z == -1 || z == 1) {
+                                        pick(z)
+                                    } else if (z == 2) {
+                                        val back = o.x < size.width / 2f
+                                        val sec = com.neta.player.data.UiPrefs.skipSec
+                                        NetaPlayer.skipBy(if (back) -sec * 1000L else sec * 1000L)
+                                        skipFlash.value = (if (back) "-" else "+") + sec + " s"
+                                        scope.launch {
+                                            kotlinx.coroutines.delay(700)
+                                            skipFlash.value = null
+                                        }
+                                    }
+                                }
+                            )
+                        }
                     }.pointerInput(Unit) {
                         detectVerticalDragGestures(
                             onDragStart = { swipeUp = 0f },
@@ -385,10 +417,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                                 }
                                 .clip(RoundedCornerShape(26.dp))
                                 .background(Color.White.copy(alpha = 0.1f))
-                                .clickable(enabled = page != pager.currentPage) {
-                                    userAt[0] = android.os.SystemClock.uptimeMillis()
-                                    scope.launch { pager.animateScrollToPage(page) }
-                                }
+                                
                         ) {
                             art?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
                         }
