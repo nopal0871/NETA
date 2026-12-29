@@ -121,14 +121,29 @@ fun LibraryScreen() {
 
 @Composable
 private fun PlaylistDetail(playlist: Playlist, onBack: () -> Unit) {
+    var confirmDelete by remember { mutableStateOf(false) }
+    if (confirmDelete) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Delete playlist?") },
+            text = { Text("If sync is on, it is also deleted from your YouTube Music account.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDelete = false
+                    LibraryStore.deletePlaylist(playlist.id)
+                    onBack()
+                }) { Text("Delete") }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } }
+        )
+    }
     val context = LocalContext.current
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             TextButton(onClick = onBack) { Text("‹  Back") }
             TextButton(onClick = {
-                LibraryStore.deletePlaylist(playlist.id)
-                onBack()
+                confirmDelete = true
             }) { Text("Delete playlist") }
         }
         Text(

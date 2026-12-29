@@ -22,6 +22,7 @@ object YtSync {
     @Volatile private var busy = false
     @Volatile private var dirty = false
     @Volatile private var pullWanted = false
+    @Volatile private var plWanted = false
 
     var enabled by mutableStateOf(true)
         private set
@@ -48,7 +49,7 @@ object YtSync {
 
     // Keluar akun: lupakan snapshot dan antrean supaya akun lain mulai bersih.
     fun reset() {
-        synchronized(lock) { prefs?.edit()?.remove("likesSnap")?.remove("q")?.apply() }
+        synchronized(lock) { prefs?.edit()?.remove("likesSnap")?.remove("q")?.remove("plLinks")?.remove("plDead")?.apply() }
     }
 
     private fun active() = prefs != null && enabled && YtAuth.loggedIn
@@ -61,6 +62,18 @@ object YtSync {
     }
 
     private fun queueSize() = synchronized(lock) { readQueue().length() }
+
+    fun playlistsChanged() {
+        if (!active()) return
+        plWanted = true
+        kick(pull = false)
+    }
+
+    fun playlistDeleted(localId: String) {
+        val p = prefs ?: return
+        YtPlaylistSync.deleted(p, localId)
+        playlistsChanged()
+    }
 
     fun like(videoId: String, on: Boolean) {
         if (!active()) return
@@ -81,7 +94,10 @@ object YtSync {
 
     fun kick(pull: Boolean = true) {
         if (!active()) return
-        if (pull) pullWanted = true
+        if (pull) {
+            pullWanted = true
+            plWanted = true
+        }
         dirty = true
         if (busy) return
         busy = true
@@ -101,6 +117,10 @@ object YtSync {
             if (pullWanted && queueSize() == 0) {
                 pullWanted = false
                 pull()
+            }
+            if (plWanted) {
+                plWanted = false
+                prefs?.let { YtPlaylistSync.run(it) }
             }
         } while (dirty)
     }

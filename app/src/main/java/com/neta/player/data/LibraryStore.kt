@@ -50,6 +50,29 @@ object LibraryStore {
         write("favorites", favorites)
     }
 
+    // Dipakai sinkron akun; tidak memicu sinkron balik.
+    fun syncImport(id: String, name: String, tracks: List<Track>) {
+        if (playlists.any { it.id == id }) return
+        playlists = playlists + Playlist(id, name, tracks)
+        writePlaylists()
+    }
+
+    fun syncApply(id: String, add: List<Track>, removeIds: Set<String>) {
+        if (add.isEmpty() && removeIds.isEmpty()) return
+        playlists = playlists.map { pl ->
+            if (pl.id != id) pl else {
+                val keep = pl.tracks.filter { it.videoId !in removeIds }
+                pl.copy(tracks = keep + add.filter { a -> keep.none { it.videoId == a.videoId } })
+            }
+        }
+        writePlaylists()
+    }
+
+    fun syncDrop(id: String) {
+        playlists = playlists.filter { it.id != id }
+        writePlaylists()
+    }
+
     fun addHistory(track: Track) {
         if (history.firstOrNull()?.videoId == track.videoId) return
         history = (listOf(track) + history.filter { it.videoId != track.videoId }).take(100)
@@ -60,6 +83,7 @@ object LibraryStore {
         val id = System.currentTimeMillis().toString()
         playlists = playlists + Playlist(id, name.trim().ifEmpty { "Playlist" }, listOfNotNull(first))
         writePlaylists()
+        YtSync.playlistsChanged()
         return id
     }
 
@@ -72,6 +96,7 @@ object LibraryStore {
             } else it
         }
         writePlaylists()
+        YtSync.playlistsChanged()
         return added
     }
 
@@ -80,11 +105,13 @@ object LibraryStore {
             if (it.id == id) it.copy(tracks = it.tracks.filter { t -> t.videoId != videoId }) else it
         }
         writePlaylists()
+        YtSync.playlistsChanged()
     }
 
     fun deletePlaylist(id: String) {
         playlists = playlists.filter { it.id != id }
         writePlaylists()
+        YtSync.playlistDeleted(id)
     }
 
     private fun toJson(track: Track) = JSONObject()
