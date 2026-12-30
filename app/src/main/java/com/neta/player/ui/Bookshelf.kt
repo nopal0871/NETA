@@ -22,6 +22,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,6 +60,7 @@ import com.neta.player.data.LibraryStore
 import com.neta.player.data.LyricCard
 import com.neta.player.data.Lyrics
 import com.neta.player.data.LyricsRepo
+import com.neta.player.data.PlayStats
 import com.neta.player.data.Track
 import com.neta.player.playback.NetaPlayer
 import kotlinx.coroutines.Dispatchers
@@ -61,7 +71,7 @@ private const val PER_VOLUME = 30
 
 private class Book(
     val key: String, val title: String, val tracks: List<Track>,
-    val playlistId: String? = null, val offline: Boolean = false
+    val playlistId: String? = null, val offline: Boolean = false, val yearbook: Boolean = false
 )
 
 private val Paper = Color(0xFFF5ECD9)
@@ -77,11 +87,22 @@ private fun volumes(prefix: String, name: String, tracks: List<Track>, offline: 
     }
 }
 
-private fun shelfBooks(): List<Book> =
-    volumes("like", "Liked", LibraryStore.favorites) +
+private fun shelfBooks(): List<Book> {
+    PlayStats.version // rak digambar ulang saat hitungan putar berubah
+    return volumes("like", "Liked", LibraryStore.favorites) +
         LibraryStore.playlists.map { Book("pl-${it.id}", it.name, it.tracks, playlistId = it.id) } +
         volumes("off", "Offline", Downloads.tracks, offline = true) +
-        listOfNotNull(LibraryStore.history.takeIf { it.isNotEmpty() }?.let { Book("recent", "Recent", it) })
+        listOfNotNull(LibraryStore.history.takeIf { it.isNotEmpty() }?.let { Book("recent", "Recent", it) }) +
+        PlayStats.yearbooks().map { (year, tracks) -> Book("year-$year", "Yearbook $year", tracks, yearbook = true) }
+}
+
+private fun dustOf(book: Book): Float =
+    if (book.key == "recent" || book.yearbook) 0f
+    else PlayStats.dust(book.key, book.tracks, book.playlistId?.toLongOrNull() ?: 0L)
+
+// Susunan buatan pengguna; buku yang belum pernah digeser ada di belakang.
+private fun arrange(books: List<Book>, order: List<String>): List<Book> =
+    books.sortedBy { b -> order.indexOf(b.key).let { if (it < 0) order.size else it } }
 
 private val spineColors = mutableStateMapOf<String, Color>()
 private val cloth = listOf(0xFF7B2D35, 0xFF23465C, 0xFF2F5A41, 0xFF6B4A23, 0xFF4B3666, 0xFF1F5B5E).map { Color(it) }
@@ -107,13 +128,14 @@ private fun tint(url: String): Color? {
 
 @Composable
 private fun spineColor(book: Book): Color {
-    val url = book.tracks.firstOrNull()?.thumbnailUrl
+    val url = if (book.yearbook) null else book.tracks.firstOrNull()?.thumbnailUrl
     LaunchedEffect(url) {
         if (url != null && spineColors[url] == null) {
             val found = withContext(Dispatchers.IO) { runCatching { tint(url) }.getOrNull() }
             if (found != null) spineColors[url] = found
         }
     }
+    if (book.yearbook) return Color(0xFF8C6A1F)
     return url?.let { spineColors[it] } ?: cloth[(book.key.hashCode() and 0x7fffffff) % cloth.size]
 }
 
@@ -141,7 +163,31 @@ fun BookshelfScreen(onManage: (String) -> Unit, onList: () -> Unit) {
         store.edit().putString("mark:$key", videoId).apply()
     }
 
-    val books = shelfBooks()
+    var order by remember { mutableStateOf(store.getString("order", "").orEmpty().split("\n").filter { it.isNotEmpty() }) }
+    val books = arrange(shelfBooks(), order)
+    // posisi tiap buku di layar, untuk geser-susun
+    val places = remember { mutableMapOf<String, Rect>() }
+    var held by remember { mutableStateOf<String?>(null) }
+    var finger by remember { mutableStateOf(Offset.Zero) }
+    var corner by remember { mutableStateOf(Offset.Zero) }
+
+    fun drop() {
+        val key = held ?: return
+        held = null
+        val target = places.filterKeys { it != key }.minByOrNull { (_, r) ->
+            val dx = r.center.x - finger.x
+            val dy = r.center.y - finger.y
+            dx * dx + dy * dy * 4
+        } ?: return
+        val own = places[key]
+        if (own != null && own.contains(finger)) return
+        val keys = books.map { it.key }.filter { it != key }.toMutableList()
+        val at = keys.indexOf(target.key)
+        if (at < 0) return
+        keys.add(if (finger.x > target.value.center.x) at + 1 else at, key)
+        order = keys
+        store.edit().putString("order", keys.joinToString("\n")).apply()
+    }
     val open = books.firstOrNull { it.key == openKey }
     BackHandler(enabled = open != null) { openKey = null }
 
@@ -155,6 +201,7 @@ fun BookshelfScreen(onManage: (String) -> Unit, onList: () -> Unit) {
         return
     }
 
+    Box(Modifier.fillMaxSize().onGloballyPositioned { corner = it.boundsInRoot().topLeft }) {
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -234,7 +281,12 @@ fun BookshelfScreen(onManage: (String) -> Unit, onList: () -> Unit) {
                                 horizontalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
                                 rows[n].forEach { book ->
-                                    Spine(book, marks[book.key] != null) { at ->
+                                    Spine(
+                                        book, marks[book.key] != null, dustOf(book), held == book.key, places,
+                                        onHold = { held = book.key; finger = it },
+                                        onDrag = { finger += it },
+                                        onDrop = { drop() }
+                                    ) { at ->
                                         origin = TransformOrigin(
                                             (at.x / view.width.coerceAtLeast(1)).coerceIn(0f, 1f),
                                             (at.y / view.height.coerceAtLeast(1)).coerceIn(0f, 1f)
@@ -255,6 +307,20 @@ fun BookshelfScreen(onManage: (String) -> Unit, onList: () -> Unit) {
         }
     }
 
+    // bayangan buku yang sedang dipegang
+    books.firstOrNull { it.key == held }?.let { book ->
+        val color = spineColor(book)
+        Box(
+            Modifier.graphicsLayer {
+                translationX = finger.x - corner.x - size.width / 2
+                translationY = finger.y - corner.y - size.height * 0.75f
+                rotationZ = -6f
+            }.width(spineWidth(book)).height(spineHeight(book)).clip(RoundedCornerShape(5.dp))
+                .background(color.copy(alpha = 0.92f))
+        )
+    }
+    }
+
     if (creating) {
         NewPlaylistDialog(
             onCreate = { name ->
@@ -267,13 +333,38 @@ fun BookshelfScreen(onManage: (String) -> Unit, onList: () -> Unit) {
 }
 
 @Composable
-private fun Spine(book: Book, marked: Boolean, onOpen: (Offset) -> Unit) {
+private fun Spine(
+    book: Book, marked: Boolean, dust: Float, lifted: Boolean, places: MutableMap<String, Rect>,
+    onHold: (Offset) -> Unit, onDrag: (Offset) -> Unit, onDrop: () -> Unit, onOpen: (Offset) -> Unit
+) {
     val color = spineColor(book)
-    var center by remember { mutableStateOf(Offset.Zero) }
+    var bounds by remember { mutableStateOf(Rect.Zero) }
+    val tap by rememberUpdatedState(onOpen)
+    val hold by rememberUpdatedState(onHold)
+    val move by rememberUpdatedState(onDrag)
+    val release by rememberUpdatedState(onDrop)
+    DisposableEffect(book.key) { onDispose { places.remove(book.key) } }
     Canvas(
         Modifier.width(spineWidth(book)).height(spineHeight(book))
-            .onGloballyPositioned { center = it.boundsInRoot().center }
-            .clickable { onOpen(center) }
+            .onGloballyPositioned {
+                bounds = it.boundsInRoot()
+                places[book.key] = bounds
+            }
+            .graphicsLayer { alpha = if (lifted) 0.25f else 1f }
+            .pointerInput(book.key) {
+                detectTapGestures(onTap = { tap(bounds.center) }, onLongPress = {})
+            }
+            .pointerInput(book.key) {
+                detectDragGesturesAfterLongPress(
+                    onDragStart = { hold(bounds.topLeft + it) },
+                    onDrag = { change, amount ->
+                        change.consume()
+                        move(amount)
+                    },
+                    onDragEnd = { release() },
+                    onDragCancel = { release() }
+                )
+            }
     ) {
         val w = size.width
         val h = size.height
@@ -319,6 +410,20 @@ private fun Spine(book: Book, marked: Boolean, onOpen: (Offset) -> Unit) {
             }
             drawPath(tail, Ribbon)
         }
+        if (dust > 0f) dustLayer(dust, book.key.hashCode())
+    }
+}
+
+private fun DrawScope.dustLayer(amount: Float, seed: Int) {
+    drawRect(Color(0xFFB9AD9B).copy(alpha = 0.42f * amount))
+    val random = kotlin.random.Random(seed)
+    val count = (size.width * size.height / 260f * amount).toInt().coerceIn(20, 2500)
+    repeat(count) {
+        drawCircle(
+            Color(0xFFE8E0D0).copy(alpha = 0.25f + random.nextFloat() * 0.5f),
+            radius = 1f + random.nextFloat() * 3f,
+            center = Offset(random.nextFloat() * size.width, random.nextFloat() * size.height)
+        )
     }
 }
 
@@ -330,9 +435,17 @@ private fun OpenBook(
     val context = LocalContext.current
     val zoom = remember { Animatable(0f) }
     val flip = remember { Animatable(0f) }
-    LaunchedEffect(Unit) {
-        zoom.animateTo(1f, tween(320))
-        flip.animateTo(1f, tween(520))
+    val dust = remember { dustOf(book) }
+    var clean by remember { mutableStateOf(dust == 0f) }
+    val wipes = remember { mutableStateListOf<Pair<Offset, Offset>>() }
+    var travelled by remember { mutableFloatStateOf(0f) }
+    var moving by remember { mutableStateOf<Track?>(null) }
+    LaunchedEffect(Unit) { zoom.animateTo(1f, tween(320)) }
+    LaunchedEffect(clean) {
+        if (clean) {
+            delay(280)
+            flip.animateTo(1f, tween(520))
+        }
     }
 
     val playing = NetaPlayer.current
@@ -449,6 +562,7 @@ private fun OpenBook(
                                             style = MaterialTheme.typography.bodySmall
                                         )
                                     }
+                                    TextButton(onClick = { moving = track }) { Text("⇄", color = Faded) }
                                 }
                             }
                         }
@@ -459,6 +573,29 @@ private fun OpenBook(
                     )
                 }
             }
+        }
+        moving?.let { track ->
+            val others = LibraryStore.playlists.filter { it.id != book.playlistId }
+            AlertDialog(
+                onDismissRequest = { moving = null },
+                title = { Text(if (book.playlistId != null) "Move to which book?" else "Copy to which book?") },
+                text = {
+                    if (others.isEmpty()) Text("Make another book first with + Book on the shelf")
+                    else LazyColumn(Modifier.heightIn(max = 320.dp)) {
+                        items(others, key = { it.id }) { target ->
+                            Text(
+                                target.name,
+                                Modifier.fillMaxWidth().clickable {
+                                    LibraryStore.addToPlaylist(target.id, track)
+                                    book.playlistId?.let { LibraryStore.removeFromPlaylist(it, track.videoId) }
+                                    moving = null
+                                }.padding(vertical = 12.dp)
+                            )
+                        }
+                    }
+                },
+                confirmButton = { TextButton(onClick = { moving = null }) { Text("Cancel") } }
+            )
         }
         // sampul yang membuka
         if (flip.value < 1f) {
@@ -474,6 +611,35 @@ private fun OpenBook(
                     book.title, color = Color.White, style = MaterialTheme.typography.headlineMedium,
                     textAlign = TextAlign.Center, modifier = Modifier.padding(24.dp)
                 )
+                if (!clean) {
+                    Canvas(
+                        Modifier.fillMaxSize()
+                            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                            .pointerInput(Unit) {
+                                detectDragGestures { change, amount ->
+                                    change.consume()
+                                    wipes.add(change.position - amount to change.position)
+                                    travelled += amount.getDistance()
+                                    if (travelled > size.width * 4f && !clean) {
+                                        clean = true
+                                        PlayStats.wiped(book.key)
+                                    }
+                                }
+                            }
+                    ) {
+                        dustLayer(1f, book.key.hashCode())
+                        wipes.forEach { (from, to) ->
+                            drawLine(
+                                Color.Transparent, from, to, strokeWidth = 56.dp.toPx(),
+                                cap = StrokeCap.Round, blendMode = BlendMode.Clear
+                            )
+                        }
+                    }
+                    Text(
+                        "Dusty book. Wipe it with your finger", color = Color.White,
+                        modifier = Modifier.align(Alignment.BottomCenter).padding(24.dp)
+                    )
+                }
             }
         }
     }

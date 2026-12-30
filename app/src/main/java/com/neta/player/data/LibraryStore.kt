@@ -22,6 +22,7 @@ object LibraryStore {
 
     fun init(context: Context) {
         if (prefs != null) return
+        PlayStats.init(context)
         val store = context.applicationContext.getSharedPreferences("library", Context.MODE_PRIVATE)
         prefs = store
         favorites = read(store, "favorites")
@@ -74,6 +75,7 @@ object LibraryStore {
     }
 
     fun addHistory(track: Track) {
+        PlayStats.started(track)
         if (history.firstOrNull()?.videoId == track.videoId) return
         history = (listOf(track) + history.filter { it.videoId != track.videoId }).take(100)
         write("history", history)
