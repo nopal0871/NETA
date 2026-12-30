@@ -70,7 +70,7 @@ internal fun LyricReelSheet(track: Track, lyrics: Lyrics, onDismiss: () -> Unit)
         job = scope.launch {
             try {
                 val file = withContext(Dispatchers.Default) {
-                    LyricReel.video(context, s, (start + offset - 300).coerceAtLeast(0), end + offset, offset) { p, label ->
+                    LyricReel.video(context, s, (start + offset - LEAD_MS - 300).coerceAtLeast(0), end + offset, offset) { p, label ->
                         percent = p
                         step = label
                     }
@@ -132,6 +132,17 @@ internal fun LyricReelSheet(track: Track, lyrics: Lyrics, onDismiss: () -> Unit)
                     listOf(15, 20, 30).forEach {
                         FilterChip(selected = seconds == it, onClick = { seconds = it }, label = { Text("${it}s") })
                     }
+                }
+                // Geseran yang sama dengan di layar lirik; dipakai saat video dibuat.
+                val shift = LyricsOffset.of(track.videoId)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Lyric offset", color = MaterialTheme.colorScheme.onBackground)
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = { LyricsOffset.set(track.videoId, shift - 100) }) { Text("\u2212") }
+                    TextButton(onClick = { LyricsOffset.set(track.videoId, 0) }) {
+                        Text((if (shift > 0) "+" else "") + String.format(java.util.Locale.US, "%.1f s", shift / 1000.0))
+                    }
+                    TextButton(onClick = { LyricsOffset.set(track.videoId, shift + 100) }) { Text("+") }
                 }
                 LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = rememberLazyListState((first - 1).coerceAtLeast(0))) {
                     itemsIndexed(lines) { i, line ->

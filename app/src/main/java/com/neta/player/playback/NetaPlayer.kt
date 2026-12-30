@@ -1218,6 +1218,56 @@ object NetaPlayer {
             }
         }
 
+    // Unduh hanya segmen di antara startMs..endMs. Hasil = waktu lagu awal file, null bila tidak bisa dipotong.
+    internal suspend fun downloadClip(
+        videoId: String,
+        target: java.io.File,
+        startMs: Long,
+        endMs: Long,
+        cancelled: () -> Boolean,
+        onProgress: (Float) -> Unit
+    ): Long? =
+        withContext(Dispatchers.IO) {
+            val stream = resolve(videoId, true)
+            val factory = sourceFactory(stream)
+
+            fun range(from: Long, length: Long, progress: (Float) -> Unit): ByteArray {
+                val source = factory.createDataSource()
+                try {
+                    source.open(
+                        androidx.media3.datasource.DataSpec.Builder()
+                            .setUri(android.net.Uri.parse(stream.audioUrl))
+                            .setPosition(from)
+                            .setLength(length)
+                            .build()
+                    )
+                    val out = ByteArray(length.toInt())
+                    var done = 0
+                    while (done < out.size) {
+                        if (cancelled()) throw java.io.IOException("cancelled")
+                        val n = source.read(out, done, minOf(64 * 1024, out.size - done))
+                        if (n == C.RESULT_END_OF_INPUT) break
+                        done += n
+                        progress(done.toFloat() / out.size)
+                    }
+                    return if (done == out.size) out else out.copyOf(done)
+                } finally {
+                    source.close()
+                }
+            }
+
+            val total = stream.contentLengthBytes ?: Long.MAX_VALUE
+            val head = range(0L, minOf(64L * 1024, total)) {}
+            val plan = com.neta.player.data.Mp4Clip.plan(head, startMs, endMs) ?: return@withContext null
+            val body = range(plan.from, plan.length, onProgress)
+            check(body.size.toLong() == plan.length) { "the audio download was cut off" }
+            target.outputStream().use {
+                it.write(head, 0, plan.header)
+                it.write(body)
+            }
+            plan.startMs
+        }
+
     private fun sourceFactory(stream: ExtractedStream): DataSource.Factory {
         val http = DefaultHttpDataSource.Factory()
             .setDefaultRequestProperties(stream.headers)

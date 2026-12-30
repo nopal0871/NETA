@@ -254,8 +254,11 @@ internal object LyricReel {
             Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888).also { draw(Canvas(it), now) }
     }
 
-    // Audio AAC: dari unduhan bila bisa, kalau tidak diambil dulu ke cache.
-    private suspend fun audio(context: Context, track: Track, onDownload: (Float) -> Unit): MediaExtractor {
+    // Audio AAC: dari unduhan bila ada, kalau tidak hanya potongan yang dipilih yang diambil.
+    // Long = waktu lagu (ms) pada sampel pertama.
+    private suspend fun audio(
+        context: Context, track: Track, startMs: Long, endMs: Long, onDownload: (Float) -> Unit
+    ): Pair<MediaExtractor, Long> {
         fun open(uri: Uri): MediaExtractor? {
             val ex = MediaExtractor()
             val ok = runCatching {
@@ -269,21 +272,18 @@ internal object LyricReel {
             return null
         }
         Downloads.init(context)
-        Downloads.uriFor(track.videoId)?.let { uri -> open(uri)?.let { return it } }
+        Downloads.uriFor(track.videoId)?.let { uri -> open(uri)?.let { return it to 0L } }
         val dir = File(context.cacheDir, "reel").apply { mkdirs() }
+        dir.listFiles()?.forEach { it.delete() }
         val file = File(dir, track.videoId + ".m4a")
-        if (!file.exists()) {
-            dir.listFiles()?.forEach { it.delete() }
-            val part = File(dir, track.videoId + ".part")
-            val job = coroutineContext
-            onDownload(0f)
-            NetaPlayer.downloadTo(track.videoId, part, cancelled = { !job.isActive }, onProgress = onDownload)
-            check(part.renameTo(file)) { "could not save the audio" }
-        }
-        return open(Uri.fromFile(file)) ?: run {
-            file.delete()
-            error("this song has no AAC audio for video")
-        }
+        val job = coroutineContext
+        onDownload(0f)
+        val from = NetaPlayer.downloadClip(track.videoId, file, startMs, endMs, { !job.isActive }, onDownload)
+        if (from != null) open(Uri.fromFile(file))?.let { return it to from }
+        // Format tanpa daftar segmen atau potongan tak terbaca: terpaksa unduh utuh.
+        NetaPlayer.downloadTo(track.videoId, file, cancelled = { !job.isActive }, onProgress = onDownload)
+        val full = open(Uri.fromFile(file)) ?: error("this song has no AAC audio for video")
+        return full to 0L
     }
 
     // startMs/endMs dalam waktu audio; offset = geseran lirik per lagu.
@@ -293,7 +293,7 @@ internal object LyricReel {
         // Unduhan lagu = 0-30%, render = sampai 97%, sisanya menempel musik.
         var base = 0
         onProgress(0, "Getting the song...")
-        val extractor = audio(context, scene.track) {
+        val (extractor, clipStartMs) = audio(context, scene.track, startMs, endMs) {
             base = 30
             onProgress((it.coerceIn(0f, 1f) * 30).toInt(), "Downloading the song...")
         }
@@ -346,7 +346,7 @@ internal object LyricReel {
                 coroutineContext.ensureActive()
                 onProgress(base + n * (97 - base) / frames, "Rendering the video...")
                 val canvas = surface.lockHardwareCanvas()
-                scene.draw(canvas, startMs + n * 1000L / FPS - offset)
+                scene.draw(canvas, startMs + n * 1000L / FPS - offset + LEAD_MS)
                 surface.unlockCanvasAndPost(canvas)
                 drain(false)
                 Thread.sleep(10)
@@ -356,17 +356,24 @@ internal object LyricReel {
             check(written > 0) { "video encoder produced no frames" }
 
             onProgress(97, "Adding the music...")
-            extractor.seekTo(startMs * 1000, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+            // Tanpa seekTo: di MP4 bersegmen seek bisa meleset beberapa detik. Lewati sampel satu per satu.
             val buffer = ByteBuffer.allocate(256 * 1024)
             val first = extractor.sampleTime
+            var sounds = 0
             while (true) {
+                coroutineContext.ensureActive()
                 val size = extractor.readSampleData(buffer, 0)
-                val time = extractor.sampleTime
-                if (size < 0 || time > endMs * 1000) break
-                info.set(0, size, (time - first).coerceAtLeast(0), MediaCodec.BUFFER_FLAG_KEY_FRAME)
-                mux.writeSampleData(audio, buffer, info)
+                if (size < 0) break
+                val time = clipStartMs * 1000 + extractor.sampleTime - first
+                if (time > endMs * 1000) break
+                if (time >= startMs * 1000) {
+                    info.set(0, size, time - startMs * 1000, MediaCodec.BUFFER_FLAG_KEY_FRAME)
+                    mux.writeSampleData(audio, buffer, info)
+                    sounds++
+                }
                 extractor.advance()
             }
+            check(sounds > 0) { "no audio in the chosen part" }
             mux.stop()
             surface.release()
             onProgress(100, "Done")
