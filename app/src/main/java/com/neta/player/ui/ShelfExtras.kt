@@ -39,7 +39,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private fun shareQr(context: Context, code: Bitmap) {
+internal fun shareQr(context: Context, code: Bitmap) {
     val side = code.width * maxOf(1, 1000 / code.width)
     val big = Bitmap.createScaledBitmap(code, side, side, false)
     val file = File(File(context.cacheDir, "share").apply { mkdirs() }, "neta-book.png")
@@ -49,7 +49,7 @@ private fun shareQr(context: Context, code: Bitmap) {
         .putExtra(Intent.EXTRA_STREAM, uri)
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     intent.clipData = ClipData.newRawUri("neta", uri)
-    context.startActivity(Intent.createChooser(intent, "Share book").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    context.startActivity(Intent.createChooser(intent, "Share QR").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 }
 
 @Composable

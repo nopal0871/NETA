@@ -79,6 +79,31 @@ object BookCode {
         Lent(json.optString("n").take(40).ifBlank { "Borrowed book" }, tracks.distinctBy { it.videoId })
     }.getOrNull()
 
+    private const val SONG = "NETAS:"
+    private val artHosts = listOf("https://lh3.googleusercontent.com/", "https://i.ytimg.com/", "https://yt3.ggpht.com/")
+
+    // Satu lagu untuk dibagikan.
+    fun encodeSong(track: Track): String {
+        require(videoId.matches(track.videoId))
+        val art = track.thumbnailUrl?.takeIf { url -> url.length < 300 && artHosts.any { url.startsWith(it) } }.orEmpty()
+        val json = JSONArray().put(track.videoId).put(track.title.take(80)).put(track.artist.take(60))
+            .put(track.duration).put(art).toString()
+        return SONG + Base64.encodeToString(json.toByteArray(), Base64.NO_WRAP or Base64.URL_SAFE)
+    }
+
+    fun decodeSong(text: String): Track? = runCatching {
+        require(text.startsWith(SONG) && text.length < 2000)
+        val s = JSONArray(String(Base64.decode(text.removePrefix(SONG), Base64.URL_SAFE)))
+        val id = s.getString(0)
+        require(videoId.matches(id))
+        val art = s.optString(4).takeIf { url -> artHosts.any { url.startsWith(it) } }
+        Track(
+            videoId = id, title = s.optString(1).take(80), artist = s.optString(2).take(60),
+            duration = s.optString(3).take(10),
+            thumbnailUrl = art ?: "https://i.ytimg.com/vi/$id/mqdefault.jpg", isVideo = false
+        )
+    }.getOrNull()
+
     fun qr(text: String): Bitmap {
         val matrix = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 0, 0, mapOf(EncodeHintType.MARGIN to 3))
         val w = matrix.width

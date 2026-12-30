@@ -67,6 +67,7 @@ object TrackMenu {
     var showSleep by mutableStateOf(false)
         private set
     var showCrossfade by mutableStateOf(false)
+    var showQr by mutableStateOf(false)
     var showSpeed by mutableStateOf(false)
     var showArtist by mutableStateOf(false)
         private set
@@ -93,6 +94,7 @@ object TrackMenu {
 
     fun show(track: Track) {
         showArtist = false
+        showQr = false
         showSpeed = false
         showCrossfade = false
         showInfo = false
@@ -103,6 +105,7 @@ object TrackMenu {
 
     fun hide() {
         showArtist = false
+        showQr = false
         showSpeed = false
         showCrossfade = false
         showSleep = false
@@ -154,6 +157,10 @@ fun TrackMenuHost(inSheet: Boolean = false) {
     }
     if (TrackMenu.showArtist) {
         ArtistScreen(track.artist) { TrackMenu.hide() }
+        return
+    }
+    if (TrackMenu.showQr) {
+        SongQrDialog(track) { TrackMenu.hide() }
         return
     }
     if (TrackMenu.showSpeed) {
@@ -243,6 +250,7 @@ fun TrackMenuHost(inSheet: Boolean = false) {
                         }
                     }
                     Rule()
+                    MenuRow("share", "Share QR") { TrackMenu.showQr = true }
                     MenuRow("video", "Convert to video") { soon() }
                     MenuRow("playlist", "Add to playlist") {
                         val picked = TrackMenu.target

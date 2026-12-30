@@ -107,6 +107,8 @@ fun SearchScreen() {
             }
         }
 
+        SongScanButtons()
+
         val loading = state.submitted.isNotEmpty() && state.loaded != state.submitted
         val showHints = state.query.isBlank() || state.query.trim() != state.submitted
         if (showHints) {
