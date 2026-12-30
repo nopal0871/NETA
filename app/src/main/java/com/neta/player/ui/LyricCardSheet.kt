@@ -54,6 +54,8 @@ internal fun LyricCardSheet(track: Track, lyrics: Lyrics, onDismiss: () -> Unit)
     var art by remember { mutableStateOf<Bitmap?>(null) }
     var card by remember { mutableStateOf<Bitmap?>(null) }
     var note by remember { mutableStateOf("Tap lines one by one (up to 5). Tap again to remove.") }
+    var reel by remember { mutableStateOf(false) }
+    if (reel) LyricReelSheet(track, lyrics) { reel = false }
 
     LaunchedEffect(track.videoId) { art = withContext(Dispatchers.IO) { LyricCard.cover(track.thumbnailUrl) } }
     LaunchedEffect(picked, art) {
@@ -97,6 +99,7 @@ internal fun LyricCardSheet(track: Track, lyrics: Lyrics, onDismiss: () -> Unit)
                 TextButton(onClick = {
                     card?.let { note = if (LyricCard.save(context, it)) "Saved to Pictures/NETA" else "Could not save, use Share" }
                 }) { Text("Save") }
+                if (lyrics.synced) TextButton(onClick = { reel = true }) { Text("Video") }
                 Button(onClick = { card?.let { runCatching { LyricCard.share(context, it) }.onFailure { note = "Share failed" } } }) {
                     Text("Share")
                 }

@@ -73,7 +73,7 @@ object LyricCard {
     }
 
     // Warna solid diambil dari cover (piksel berwarna diberi bobot lebih), lalu digelapkan.
-    private fun tone(art: Bitmap?): Int {
+    internal fun tone(art: Bitmap?): Int {
         if (art == null) return 0xFF3A2A5C.toInt()
         val small = Bitmap.createScaledBitmap(art, 24, 24, true)
         val hsv = FloatArray(3)
@@ -105,23 +105,19 @@ object LyricCard {
         val base = tone(art)
         c.drawColor(base)
 
-        fun centered(text: String, size: Float, bold: Boolean, color: Int, max: Int) =
-            StaticLayout.Builder.obtain(text, 0, text.length, textPaint(size, bold, color), 820)
-                .setAlignment(Layout.Alignment.ALIGN_CENTER)
-                .setLineSpacing(0f, 1.2f)
-                .setMaxLines(max)
-                .setEllipsize(TextUtils.TruncateAt.END)
-                .build()
+        fun left(text: String, size: Float, bold: Boolean, color: Int, width: Int, max: Int) =
+            layout(text, textPaint(size, bold, color), width, max)
 
-        val title = centered(track.title, 52f, true, Color.WHITE, 2)
-        val artist = centered(track.artist, 36f, false, 0xB8FFFFFF.toInt(), 1)
-        val fixed = 60 + 420 + 44 + title.height + artist.height + 56 + 60
+        val title = left(track.title, 48f, true, Color.WHITE, 520, 3)
+        val artist = left(track.artist, 34f, false, 0xB8FFFFFF.toInt(), 520, 2)
+        val head = maxOf(280, title.height + artist.height + 12)
+        val fixed = 60 + head + 56 + 70
         val body = lines.joinToString("\n")
         var size = 60f
-        var lyric = centered(body, size, true, Color.WHITE, 30)
+        var lyric = left(body, size, true, Color.WHITE, 820, 30)
         while (lyric.height > 1580 - fixed && size > 32f) {
             size -= 4f
-            lyric = centered(body, size, true, Color.WHITE, 30)
+            lyric = left(body, size, true, Color.WHITE, 820, 30)
         }
         val panel = (fixed + lyric.height).toFloat()
         val top = maxOf(100f, (1720f - panel) / 2f)
@@ -159,8 +155,8 @@ object LyricCard {
         )
         c.drawRoundRect(box, 64f, 64f, rim)
 
-        // Cover besar berbingkai kaca.
-        val cover = RectF(330f, top + 60f, 750f, top + 480f)
+        // Cover berbingkai kaca di kiri.
+        val cover = RectF(130f, top + 60f, 410f, top + 340f)
         shadow.setShadowLayer(48f, 0f, 22f, 0x99000000.toInt())
         c.drawRoundRect(cover, 56f, 56f, shadow)
         c.save()
@@ -177,12 +173,16 @@ object LyricCard {
         )
         c.drawRoundRect(cover, 56f, 56f, rim)
 
+        val textX = cover.right + 36f
+        val textY = cover.top + (cover.height() - title.height - artist.height - 12) / 2f
         c.save()
-        c.translate(130f, cover.bottom + 44f)
+        c.translate(textX, maxOf(cover.top, textY))
         title.draw(c)
-        c.translate(0f, title.height.toFloat())
+        c.translate(0f, title.height + 12f)
         artist.draw(c)
-        c.translate(0f, artist.height + 56f)
+        c.restore()
+        c.save()
+        c.translate(130f, top + 60f + head + 56f)
         lyric.draw(c)
         c.restore()
 
