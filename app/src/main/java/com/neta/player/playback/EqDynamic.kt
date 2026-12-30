@@ -125,6 +125,7 @@ class SpectrumTap : BaseAudioProcessor() {
         if (size == 0) return
         val out = replaceOutputBuffer(size)
         if (Eq.on && Eq.mode == 1) analyze(inputBuffer, size)
+        if (Beat.on) Beat.feed(inputBuffer, size)
         out.put(inputBuffer)
         out.flip()
     }

@@ -165,6 +165,32 @@ fun BookshelfScreen(onManage: (String) -> Unit, onList: () -> Unit) {
 
     var order by remember { mutableStateOf(store.getString("order", "").orEmpty().split("\n").filter { it.isNotEmpty() }) }
     val books = arrange(shelfBooks(), order)
+    var plant by remember { mutableStateOf(store.getBoolean("plant", true)) }
+    var vinyl by remember { mutableStateOf(store.getBoolean("vinyl", true)) }
+    var lamp by remember { mutableStateOf(store.getBoolean("lamp", true)) }
+    var decorating by remember { mutableStateOf(false) }
+    if (decorating) {
+        fun save(key: String, value: Boolean) = store.edit().putBoolean(key, value).apply()
+        AlertDialog(
+            onDismissRequest = { decorating = false },
+            title = { Text("Shelf decorations") },
+            text = {
+                Column {
+                    @Composable
+                    fun Choice(name: String, value: Boolean, set: (Boolean) -> Unit) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(name, Modifier.weight(1f))
+                            Switch(checked = value, onCheckedChange = set)
+                        }
+                    }
+                    Choice("Plant", plant) { plant = it; save("plant", it) }
+                    Choice("Vinyl record", vinyl) { vinyl = it; save("vinyl", it) }
+                    Choice("Beat lamp", lamp) { lamp = it; save("lamp", it) }
+                }
+            },
+            confirmButton = { TextButton(onClick = { decorating = false }) { Text("Done") } }
+        )
+    }
     // posisi tiap buku di layar, untuk geser-susun
     val places = remember { mutableMapOf<String, Rect>() }
     var held by remember { mutableStateOf<String?>(null) }
@@ -209,7 +235,11 @@ fun BookshelfScreen(onManage: (String) -> Unit, onList: () -> Unit) {
                 color = MaterialTheme.colorScheme.onBackground,
                 modifier = Modifier.weight(1f).padding(vertical = 12.dp)
             )
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             TextButton(onClick = { creating = true }) { Text("+ Book") }
+            ScanButton()
+            TextButton(onClick = { decorating = true }) { Text("Decor") }
             TextButton(onClick = onList) { Text("List") }
         }
         OutlinedTextField(
@@ -273,6 +303,7 @@ fun BookshelfScreen(onManage: (String) -> Unit, onList: () -> Unit) {
                 }
                 while (rows.size < 3) rows.add(mutableListOf())
                 LazyColumn(contentPadding = PaddingValues(bottom = 210.dp)) {
+                    if (plant || vinyl || lamp) item { Ornaments(plant, vinyl, lamp) }
                     items(rows.size) { n ->
                         Column(Modifier.fillMaxWidth().background(Color(0xFF2A1D14))) {
                             Row(
@@ -440,6 +471,8 @@ private fun OpenBook(
     val wipes = remember { mutableStateListOf<Pair<Offset, Offset>>() }
     var travelled by remember { mutableFloatStateOf(0f) }
     var moving by remember { mutableStateOf<Track?>(null) }
+    var lending by remember { mutableStateOf(false) }
+    if (lending) LendDialog(book.title, book.tracks) { lending = false }
     LaunchedEffect(Unit) { zoom.animateTo(1f, tween(320)) }
     LaunchedEffect(clean) {
         if (clean) {
@@ -497,10 +530,13 @@ private fun OpenBook(
                 }
                 TextButton(onClick = { play(0) }, enabled = book.tracks.isNotEmpty()) { Text("Play all", color = Ink) }
             }
-            Text(
-                book.title, style = MaterialTheme.typography.titleLarge, color = Ink, fontWeight = FontWeight.Bold,
-                maxLines = 1, overflow = TextOverflow.Ellipsis
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    book.title, style = MaterialTheme.typography.titleLarge, color = Ink, fontWeight = FontWeight.Bold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = { lending = true }, enabled = book.tracks.isNotEmpty()) { Text("Lend (QR)", color = Ink) }
+            }
             if (shown != null) {
                 Row(
                     Modifier.fillMaxWidth().padding(vertical = 8.dp),

@@ -89,6 +89,12 @@ object LibraryStore {
         return id
     }
 
+    fun addBook(name: String, tracks: List<Track>) {
+        playlists = playlists + Playlist(System.currentTimeMillis().toString(), name, tracks)
+        writePlaylists()
+        YtSync.playlistsChanged()
+    }
+
     fun addToPlaylist(id: String, track: Track): Boolean {
         var added = false
         playlists = playlists.map {

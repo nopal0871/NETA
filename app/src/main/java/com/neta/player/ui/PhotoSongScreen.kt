@@ -94,6 +94,12 @@ fun PhotoSongScreen(onClose: () -> Unit) {
         }
     }
 
+    val openCamera = { runCatching { camera.launch(cameraUri) }.onFailure { note = "No camera app" }; Unit }
+    val askCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (!ok) note = "Camera permission is needed"
+        if (ok) openCamera()
+    }
+
     LaunchedEffect(source, stamp) {
         val s = source ?: return@LaunchedEffect
         base = withContext(Dispatchers.IO) { PhotoCard.load(context, Uri.parse(s)) }
@@ -187,7 +193,11 @@ fun PhotoSongScreen(onClose: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = onClose) { Text("\u2190 Back") }
                 Spacer(Modifier.weight(1f))
-                TextButton(onClick = { runCatching { camera.launch(cameraUri) }.onFailure { note = "No camera app" } }) { Text("Camera") }
+                TextButton(onClick = {
+                    val granted = context.checkSelfPermission(android.Manifest.permission.CAMERA) ==
+                        android.content.pm.PackageManager.PERMISSION_GRANTED
+                    if (granted) openCamera() else askCamera.launch(android.Manifest.permission.CAMERA)
+                }) { Text("Camera") }
                 TextButton(onClick = { gallery.launch("image/*") }) { Text("Gallery") }
             }
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
