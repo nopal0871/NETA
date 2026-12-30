@@ -26,6 +26,8 @@ import com.neta.player.data.Track
 import com.neta.player.data.UiPrefs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -40,6 +42,9 @@ internal fun LyricReelSheet(track: Track, lyrics: Lyrics, onDismiss: () -> Unit)
     var picture by remember { mutableStateOf<Bitmap?>(null) }
     var note by remember { mutableStateOf("The chorus is picked for you. Tap another line to start there.") }
     var busy by remember { mutableStateOf(false) }
+    var percent by remember { mutableIntStateOf(0) }
+    var step by remember { mutableStateOf("") }
+    var job by remember { mutableStateOf<Job?>(null) }
 
     LaunchedEffect(track.videoId) {
         scene = withContext(Dispatchers.IO) {
@@ -59,11 +64,16 @@ internal fun LyricReelSheet(track: Track, lyrics: Lyrics, onDismiss: () -> Unit)
         val s = scene ?: return
         if (busy) return
         busy = true
+        percent = 0
+        step = "Getting the song..."
         val offset = LyricsOffset.of(track.videoId).toLong()
-        scope.launch {
+        job = scope.launch {
             try {
                 val file = withContext(Dispatchers.Default) {
-                    LyricReel.video(context, s, (start + offset - 300).coerceAtLeast(0), end + offset, offset) { note = it }
+                    LyricReel.video(context, s, (start + offset - 300).coerceAtLeast(0), end + offset, offset) { p, label ->
+                        percent = p
+                        step = label
+                    }
                 }
                 note = if (!save) {
                     LyricReel.share(context, file)
@@ -73,44 +83,71 @@ internal fun LyricReelSheet(track: Track, lyrics: Lyrics, onDismiss: () -> Unit)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                note = "Failed: ${e.message}"
+                if (isActive) note = "Failed: ${e.message}"
+            } finally {
+                if (!isActive) note = "Cancelled"
+                busy = false
             }
-            busy = false
         }
     }
 
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    fun cancel() {
+        step = "Cancelling..."
+        job?.cancel()
+    }
+
+    // Tombol back saat render hanya membatalkan, tidak menutup halaman.
+    Dialog(onDismissRequest = { if (busy) cancel() else onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(
             Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
                 .statusBarsPadding().navigationBarsPadding().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            picture?.let {
-                Image(
-                    it.asImageBitmap(), null,
-                    Modifier.height(320.dp).align(Alignment.CenterHorizontally).clip(RoundedCornerShape(12.dp))
-                )
-            }
-            Text(note, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(15, 20, 30).forEach {
-                    FilterChip(selected = seconds == it, onClick = { seconds = it }, label = { Text("${it}s") })
+            if (busy) {
+                Column(
+                    Modifier.fillMaxSize(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterVertically)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(
+                            progress = { percent / 100f },
+                            modifier = Modifier.size(180.dp),
+                            strokeWidth = 10.dp
+                        )
+                        Text("$percent%", style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.onBackground)
+                    }
+                    Text(step, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    TextButton(onClick = { cancel() }) { Text("Cancel") }
                 }
-            }
-            LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = rememberLazyListState((first - 1).coerceAtLeast(0))) {
-                itemsIndexed(lines) { i, line ->
-                    val inside = line.timeMs >= start && line.timeMs < end
-                    Text(
-                        line.text,
-                        color = if (inside) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground,
-                        modifier = Modifier.fillMaxWidth().clickable(enabled = !busy) { first = i }.padding(vertical = 10.dp)
+            } else {
+                picture?.let {
+                    Image(
+                        it.asImageBitmap(), null,
+                        Modifier.height(320.dp).align(Alignment.CenterHorizontally).clip(RoundedCornerShape(12.dp))
                     )
                 }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = onDismiss) { Text("Close") }
-                TextButton(enabled = !busy && scene != null, onClick = { make(true) }) { Text("Save video") }
-                Button(enabled = !busy && scene != null, onClick = { make(false) }) { Text("Share video") }
+                Text(note, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(15, 20, 30).forEach {
+                        FilterChip(selected = seconds == it, onClick = { seconds = it }, label = { Text("${it}s") })
+                    }
+                }
+                LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = rememberLazyListState((first - 1).coerceAtLeast(0))) {
+                    itemsIndexed(lines) { i, line ->
+                        val inside = line.timeMs >= start && line.timeMs < end
+                        Text(
+                            line.text,
+                            color = if (inside) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground,
+                            modifier = Modifier.fillMaxWidth().clickable { first = i }.padding(vertical = 10.dp)
+                        )
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = onDismiss) { Text("Close") }
+                    TextButton(enabled = scene != null, onClick = { make(true) }) { Text("Save video") }
+                    Button(enabled = scene != null, onClick = { make(false) }) { Text("Share video") }
+                }
             }
         }
     }

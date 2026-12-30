@@ -38,6 +38,7 @@ import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.sin
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 
 // Video story 9:16 berisi lirik reff, bergerak mengikuti gaya lirik yang sedang dipakai, dengan lagunya.
 internal object LyricReel {
@@ -254,7 +255,7 @@ internal object LyricReel {
     }
 
     // Audio AAC: dari unduhan bila bisa, kalau tidak diambil dulu ke cache.
-    private suspend fun audio(context: Context, track: Track): MediaExtractor {
+    private suspend fun audio(context: Context, track: Track, onDownload: (Float) -> Unit): MediaExtractor {
         fun open(uri: Uri): MediaExtractor? {
             val ex = MediaExtractor()
             val ok = runCatching {
@@ -274,7 +275,9 @@ internal object LyricReel {
         if (!file.exists()) {
             dir.listFiles()?.forEach { it.delete() }
             val part = File(dir, track.videoId + ".part")
-            NetaPlayer.downloadTo(track.videoId, part) {}
+            val job = coroutineContext
+            onDownload(0f)
+            NetaPlayer.downloadTo(track.videoId, part, cancelled = { !job.isActive }, onProgress = onDownload)
             check(part.renameTo(file)) { "could not save the audio" }
         }
         return open(Uri.fromFile(file)) ?: run {
@@ -285,10 +288,15 @@ internal object LyricReel {
 
     // startMs/endMs dalam waktu audio; offset = geseran lirik per lagu.
     suspend fun video(
-        context: Context, scene: Scene, startMs: Long, endMs: Long, offset: Long, onProgress: (String) -> Unit
+        context: Context, scene: Scene, startMs: Long, endMs: Long, offset: Long, onProgress: (Int, String) -> Unit
     ): File {
-        onProgress("Getting the song...")
-        val extractor = audio(context, scene.track)
+        // Unduhan lagu = 0-30%, render = sampai 97%, sisanya menempel musik.
+        var base = 0
+        onProgress(0, "Getting the song...")
+        val extractor = audio(context, scene.track) {
+            base = 30
+            onProgress((it.coerceIn(0f, 1f) * 30).toInt(), "Downloading the song...")
+        }
         val file = File(File(context.cacheDir, "share").apply { mkdirs() }, "neta-reel.mp4")
         val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, W, H).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
@@ -336,7 +344,7 @@ internal object LyricReel {
             val frames = ((endMs - startMs) * FPS / 1000).toInt()
             for (n in 0 until frames) {
                 coroutineContext.ensureActive()
-                if (n % 15 == 0) onProgress("Rendering ${n * 100 / frames}%")
+                onProgress(base + n * (97 - base) / frames, "Rendering the video...")
                 val canvas = surface.lockHardwareCanvas()
                 scene.draw(canvas, startMs + n * 1000L / FPS - offset)
                 surface.unlockCanvasAndPost(canvas)
@@ -347,7 +355,7 @@ internal object LyricReel {
             drain(true)
             check(written > 0) { "video encoder produced no frames" }
 
-            onProgress("Adding the music...")
+            onProgress(97, "Adding the music...")
             extractor.seekTo(startMs * 1000, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
             val buffer = ByteBuffer.allocate(256 * 1024)
             val first = extractor.sampleTime
@@ -361,6 +369,7 @@ internal object LyricReel {
             }
             mux.stop()
             surface.release()
+            onProgress(100, "Done")
         } finally {
             runCatching { muxer?.release() }
             runCatching { codec.stop() }
