@@ -314,7 +314,11 @@ object NetaPlayer {
         sweeps[created] = sweep
         Eq.init(context.applicationContext)
         created.setAudioAttributes(musicAttributes, focus)
-        created.setHandleAudioBecomingNoisy(true)
+        com.neta.player.data.UiPrefs.init(context)
+        com.neta.player.data.SkipMemory.init(context)
+        watchHeadset(context.applicationContext)
+        created.setHandleAudioBecomingNoisy(com.neta.player.data.UiPrefs.headsetPause)
+        created.skipSilenceEnabled = com.neta.player.data.UiPrefs.skipSilence
         created.setWakeMode(C.WAKE_MODE_NETWORK)
         created.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -328,6 +332,7 @@ object NetaPlayer {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 if (created !== player) return
                 resetSpeedPitch()
+                if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) skipId = null
                 dbg("transition reason=$reason media=${mediaItem?.mediaId} current=${current?.videoId} prepared=$preparedId")
                 if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED &&
                     mediaItem?.mediaId == preparedId
@@ -341,6 +346,7 @@ object NetaPlayer {
                 isPlaying = playing
                 dbg("isPlaying=$playing state=${created.playbackState} pos=${created.currentPosition}")
                 if (playing) ensureCrossfadeLoop()
+                if (playing) ensureSkipLoop()
                 save()
                 if (playing) current?.let { LibraryStore.addHistory(it) }
             }
@@ -348,6 +354,17 @@ object NetaPlayer {
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                 if (created !== player) return
                 dbg("playWhenReady=$playWhenReady reason=$reason state=${created.playbackState}")
+                noisyAt = if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY)
+                    android.os.SystemClock.elapsedRealtime() else 0L
+            }
+
+            override fun onPositionDiscontinuity(
+                oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int
+            ) {
+                if (created !== player || reason != Player.DISCONTINUITY_REASON_SEEK) return
+                if (oldPosition.mediaItemIndex == newPosition.mediaItemIndex) {
+                    userSeek(oldPosition.positionMs, newPosition.positionMs)
+                }
             }
 
             override fun onPlayerError(e: PlaybackException) {
@@ -549,6 +566,7 @@ object NetaPlayer {
     }
 
     fun next() {
+        rememberOutro()
         dbg("next()")
         step(1)
     }
@@ -749,8 +767,11 @@ object NetaPlayer {
             releaseStandby()
             return
         }
-        val endMs = if (tr != null) tr.outMs.coerceIn(fadeMs + 1000L, duration) else duration
-        val startMs = if (tr != null) tr.inMs.coerceAtLeast(0L) else 0L
+        val outro = current?.videoId?.let { com.neta.player.data.SkipMemory.outro(it) }
+            ?.takeIf { it > exo.currentPosition && it in (fadeMs + 1000L)..duration }
+        val endMs = if (tr != null) tr.outMs.coerceIn(fadeMs + 1000L, duration) else outro ?: duration
+        val startMs = if (tr != null) tr.inMs.coerceAtLeast(0L)
+            else com.neta.player.data.SkipMemory.intro(next.videoId) ?: 0L
         val remaining = endMs - exo.currentPosition
         if (remaining > fadeMs + 15_000L) {
             releaseStandby()
@@ -1267,6 +1288,132 @@ object NetaPlayer {
             }
             plan.startMs
         }
+
+    // ---- Lewati intro/outro sesuai kebiasaan ----
+    private var skipJob: kotlinx.coroutines.Job? = null
+    private var skipId: String? = null
+    private var introDone = false
+    private var outroDone = false
+    private var autoSkipping = false
+    private var autoIntroAt = 0L
+    private var pendingIntro = 0L
+    private var lastSkipPos = 0L
+
+    private fun ensureSkipLoop() {
+        if (skipJob?.isActive == true) return
+        skipJob = scope.launch {
+            while (player?.isPlaying == true) {
+                skipStep()
+                kotlinx.coroutines.delay(300)
+            }
+            skipJob = null
+        }
+    }
+
+    private fun skipStep() {
+        val exo = player ?: return
+        val id = current?.videoId ?: return
+        if (exo.currentMediaItem?.mediaId != id) return
+        val pos = exo.currentPosition
+        if (id != skipId) {
+            // Ganti lagu: simpan kebiasaan intro lagu sebelumnya.
+            skipId?.let { old -> if (pendingIntro > 0) com.neta.player.data.SkipMemory.learnIntro(old, pendingIntro) }
+            skipId = id
+            pendingIntro = 0L
+            autoIntroAt = 0L
+            introDone = false
+            outroDone = false
+            lastSkipPos = pos
+        }
+        if (!introDone) {
+            val intro = com.neta.player.data.SkipMemory.intro(id)
+            if (intro != null && pos < 5_000L && pos < intro - 2_000L) {
+                introDone = true
+                autoSkipping = true
+                autoIntroAt = intro
+                exo.seekTo(intro)
+                autoSkipping = false
+                lastSkipPos = intro
+                return
+            }
+            if (pos >= 5_000L) introDone = true
+        }
+        val outro = com.neta.player.data.SkipMemory.outro(id)
+        // Hanya bila titik outro dilewati secara alami, bukan karena digeser.
+        if (!outroDone && outro != null && lastSkipPos < outro && pos >= outro && pos - lastSkipPos < 3_000L &&
+            !fading && repeatMode != 2 && !sleepAtTrackEnd
+        ) {
+            outroDone = true
+            autoSkipping = true
+            next()
+            autoSkipping = false
+            return
+        }
+        lastSkipPos = pos
+    }
+
+    private fun userSeek(from: Long, to: Long) {
+        if (autoSkipping || !com.neta.player.data.UiPrefs.skipIntroOutro) return
+        val id = current?.videoId ?: return
+        if (to < from) {
+            // Mundur ke intro yang tadi dilewati otomatis = koreksi, jadi dilupakan.
+            if (autoIntroAt > 0 && to < autoIntroAt - 5_000L && from < autoIntroAt + 20_000L) {
+                com.neta.player.data.SkipMemory.forgetIntro(id)
+                autoIntroAt = 0L
+            }
+            if (to < pendingIntro - 5_000L) pendingIntro = 0L
+            return
+        }
+        val early = from < 30_000L || (pendingIntro > 0 && from < pendingIntro + 5_000L)
+        if (early && to - from >= 4_000L && to <= 90_000L) pendingIntro = to
+    }
+
+    // Menekan Next di menit terakhir lagu berarti outro-nya tidak didengar.
+    private fun rememberOutro() {
+        if (autoSkipping || !com.neta.player.data.UiPrefs.skipIntroOutro) return
+        val exo = player ?: return
+        val id = current?.videoId ?: return
+        if (exo.currentMediaItem?.mediaId != id) return
+        val pos = exo.currentPosition
+        val duration = exo.duration
+        if (duration == C.TIME_UNSET || pos < duration / 2) return
+        if (duration - pos in 8_000L..60_000L) com.neta.player.data.SkipMemory.learnOutro(id, pos)
+    }
+
+    // ---- Headset dicabut / dipasang lagi ----
+    private var noisyAt = 0L
+    private var headsetWatched = false
+
+    private fun watchHeadset(context: Context) {
+        if (headsetWatched) return
+        headsetWatched = true
+        val types = setOf(
+            android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET,
+            android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+            android.media.AudioDeviceInfo.TYPE_USB_HEADSET,
+            android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+            android.media.AudioDeviceInfo.TYPE_BLE_HEADSET
+        )
+        val audio = context.getSystemService(android.media.AudioManager::class.java) ?: return
+        audio.registerAudioDeviceCallback(object : android.media.AudioDeviceCallback() {
+            override fun onAudioDevicesAdded(added: Array<out android.media.AudioDeviceInfo>) {
+                val stamp = noisyAt
+                if (stamp == 0L || !com.neta.player.data.UiPrefs.headsetResume) return
+                // Lewat 10 menit dianggap sudah selesai mendengarkan.
+                if (android.os.SystemClock.elapsedRealtime() - stamp > 10 * 60_000L) return
+                if (added.none { it.isSink && it.type in types }) return
+                sleepHandler.postDelayed({ if (noisyAt == stamp) player?.play() }, 1_000L)
+            }
+        }, sleepHandler)
+    }
+
+    // Dipanggil dari halaman Playback setelah saklar diubah.
+    fun applyPlaybackToggles() {
+        listOfNotNull(player, standby, outgoing).forEach {
+            it.setHandleAudioBecomingNoisy(com.neta.player.data.UiPrefs.headsetPause)
+            it.skipSilenceEnabled = com.neta.player.data.UiPrefs.skipSilence
+        }
+    }
 
     private fun sourceFactory(stream: ExtractedStream): DataSource.Factory {
         val http = DefaultHttpDataSource.Factory()

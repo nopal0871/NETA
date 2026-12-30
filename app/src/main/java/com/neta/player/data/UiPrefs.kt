@@ -46,6 +46,14 @@ object UiPrefs {
         private set
     var showQuality by mutableStateOf(true)
         private set
+    var skipIntroOutro by mutableStateOf(true)
+        private set
+    var headsetPause by mutableStateOf(true)
+        private set
+    var headsetResume by mutableStateOf(true)
+        private set
+    var skipSilence by mutableStateOf(false)
+        private set
     // Posisi lirik: 0 kiri, 1 tengah, 2 kanan.
     var lyricsAlign by mutableStateOf(0)
     var lyricsStyle by mutableStateOf(0)
@@ -76,6 +84,10 @@ object UiPrefs {
         showBestPart = p.getBoolean("bestPart", true)
         skipSec = p.getInt("skipSec", 10).coerceIn(5, 30)
         showQuality = p.getBoolean("showQuality", true)
+        skipIntroOutro = p.getBoolean("skipIntroOutro", true)
+        headsetPause = p.getBoolean("headsetPause", true)
+        headsetResume = p.getBoolean("headsetResume", true)
+        skipSilence = p.getBoolean("skipSilence", false)
         lyricsAlign = p.getInt("lyricsAlign", 0)
         lyricsStyle = p.getInt("lyricsStyle", 0)
         crossfadeOn = p.getBoolean("crossfadeOn", false)
@@ -163,6 +175,26 @@ object UiPrefs {
     fun chooseShowQuality(value: Boolean) {
         showQuality = value
         prefs?.edit()?.putBoolean("showQuality", value)?.apply()
+    }
+
+    fun chooseSkipIntroOutro(value: Boolean) {
+        skipIntroOutro = value
+        prefs?.edit()?.putBoolean("skipIntroOutro", value)?.apply()
+    }
+
+    fun chooseHeadsetPause(value: Boolean) {
+        headsetPause = value
+        prefs?.edit()?.putBoolean("headsetPause", value)?.apply()
+    }
+
+    fun chooseHeadsetResume(value: Boolean) {
+        headsetResume = value
+        prefs?.edit()?.putBoolean("headsetResume", value)?.apply()
+    }
+
+    fun chooseSkipSilence(value: Boolean) {
+        skipSilence = value
+        prefs?.edit()?.putBoolean("skipSilence", value)?.apply()
     }
 
     fun chooseLyricsAlign(value: Int) {

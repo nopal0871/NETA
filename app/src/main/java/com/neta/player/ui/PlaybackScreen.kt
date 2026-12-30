@@ -46,6 +46,35 @@ fun PlaybackScreen(onBack: () -> Unit) {
             "Shows the audio format and bitrate in use, such as Opus \u00B7 160 kbps, in Now Playing.",
             UiPrefs.showQuality
         ) { UiPrefs.chooseShowQuality(it) }
+        SwitchRow(
+            "Skip intro and outro",
+            "Learns from you: skip forward at the start, or press Next near the end, twice on the same song and NETA does it for you.",
+            UiPrefs.skipIntroOutro
+        ) { UiPrefs.chooseSkipIntroOutro(it) }
+        androidx.compose.material3.TextButton(onClick = { com.neta.player.data.SkipMemory.clear() }) {
+            Text("Forget learned skips")
+        }
+        SwitchRow(
+            "Skip silence",
+            "Cuts silent gaps inside and between songs.",
+            UiPrefs.skipSilence
+        ) {
+            UiPrefs.chooseSkipSilence(it)
+            com.neta.player.playback.NetaPlayer.applyPlaybackToggles()
+        }
+        SwitchRow(
+            "Pause when headphones disconnect",
+            "Stops the music when wired or Bluetooth headphones are removed.",
+            UiPrefs.headsetPause
+        ) {
+            UiPrefs.chooseHeadsetPause(it)
+            com.neta.player.playback.NetaPlayer.applyPlaybackToggles()
+        }
+        SwitchRow(
+            "Resume when reconnected",
+            "Continues the song if headphones come back within 10 minutes. Needs the switch above.",
+            UiPrefs.headsetResume
+        ) { UiPrefs.chooseHeadsetResume(it) }
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Double-tap skip", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
