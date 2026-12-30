@@ -1,0 +1,480 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+
+package com.neta.player.ui
+
+import android.content.Context
+import android.graphics.Typeface
+import android.text.TextPaint
+import android.text.TextUtils
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.neta.player.data.Downloads
+import com.neta.player.data.LibraryStore
+import com.neta.player.data.LyricCard
+import com.neta.player.data.Lyrics
+import com.neta.player.data.LyricsRepo
+import com.neta.player.data.Track
+import com.neta.player.playback.NetaPlayer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+
+private const val PER_VOLUME = 30
+
+private class Book(
+    val key: String, val title: String, val tracks: List<Track>,
+    val playlistId: String? = null, val offline: Boolean = false
+)
+
+private val Paper = Color(0xFFF5ECD9)
+private val Ink = Color(0xFF3A2C20)
+private val Faded = Color(0xFF8A7560)
+private val Ribbon = Color(0xFFC62F3A)
+
+// Jilid 1 berisi lagu paling lama, jadi isi jilid tidak bergeser saat ada like baru.
+private fun volumes(prefix: String, name: String, tracks: List<Track>, offline: Boolean = false): List<Book> {
+    val parts = tracks.asReversed().chunked(PER_VOLUME)
+    return parts.mapIndexed { i, part ->
+        Book("$prefix-$i", if (parts.size == 1) name else "$name ${i + 1}", part.reversed(), offline = offline)
+    }
+}
+
+private fun shelfBooks(): List<Book> =
+    volumes("like", "Liked", LibraryStore.favorites) +
+        LibraryStore.playlists.map { Book("pl-${it.id}", it.name, it.tracks, playlistId = it.id) } +
+        volumes("off", "Offline", Downloads.tracks, offline = true) +
+        listOfNotNull(LibraryStore.history.takeIf { it.isNotEmpty() }?.let { Book("recent", "Recent", it) })
+
+private val spineColors = mutableStateMapOf<String, Color>()
+private val cloth = listOf(0xFF7B2D35, 0xFF23465C, 0xFF2F5A41, 0xFF6B4A23, 0xFF4B3666, 0xFF1F5B5E).map { Color(it) }
+
+private fun tint(url: String): Color? {
+    val cover = LyricCard.cover(url) ?: return null
+    val small = android.graphics.Bitmap.createScaledBitmap(cover, 8, 8, true)
+    var r = 0
+    var g = 0
+    var b = 0
+    for (x in 0 until 8) for (y in 0 until 8) {
+        val c = small.getPixel(x, y)
+        r += android.graphics.Color.red(c)
+        g += android.graphics.Color.green(c)
+        b += android.graphics.Color.blue(c)
+    }
+    val hsv = FloatArray(3)
+    android.graphics.Color.RGBToHSV(r / 64, g / 64, b / 64, hsv)
+    if (hsv[1] > 0.12f) hsv[1] = hsv[1].coerceIn(0.4f, 0.85f)
+    hsv[2] = hsv[2].coerceIn(0.3f, 0.6f)
+    return Color(android.graphics.Color.HSVToColor(hsv))
+}
+
+@Composable
+private fun spineColor(book: Book): Color {
+    val url = book.tracks.firstOrNull()?.thumbnailUrl
+    LaunchedEffect(url) {
+        if (url != null && spineColors[url] == null) {
+            val found = withContext(Dispatchers.IO) { runCatching { tint(url) }.getOrNull() }
+            if (found != null) spineColors[url] = found
+        }
+    }
+    return url?.let { spineColors[it] } ?: cloth[(book.key.hashCode() and 0x7fffffff) % cloth.size]
+}
+
+private fun spineWidth(book: Book): Dp = (32 + minOf(book.tracks.size, 40)).dp
+private fun spineHeight(book: Book): Dp = (148 + (book.key.hashCode() and 0x7fffffff) % 5 * 8).dp
+
+@Composable
+fun BookshelfScreen(onManage: (String) -> Unit, onList: () -> Unit) {
+    val context = LocalContext.current
+    val view = LocalView.current
+    var openKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var focus by rememberSaveable { mutableStateOf<String?>(null) }
+    var origin by remember { mutableStateOf(TransformOrigin.Center) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var creating by remember { mutableStateOf(false) }
+    val store = remember { context.getSharedPreferences("shelf", Context.MODE_PRIVATE) }
+    // pembatas buku: lagu terakhir yang diputar di tiap buku
+    val marks = remember {
+        mutableStateMapOf<String, String>().apply {
+            store.all.forEach { (k, v) -> if (k.startsWith("mark:") && v is String) put(k.removePrefix("mark:"), v) }
+        }
+    }
+    fun mark(key: String, videoId: String) {
+        marks[key] = videoId
+        store.edit().putString("mark:$key", videoId).apply()
+    }
+
+    val books = shelfBooks()
+    val open = books.firstOrNull { it.key == openKey }
+    BackHandler(enabled = open != null) { openKey = null }
+
+    if (open != null) {
+        OpenBook(
+            open, spineColor(open), origin, focus ?: marks[open.key],
+            onMark = { mark(open.key, it) },
+            onManage = onManage,
+            onClose = { openKey = null }
+        )
+        return
+    }
+
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Library", style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.weight(1f).padding(vertical = 12.dp)
+            )
+            TextButton(onClick = { creating = true }) { Text("+ Book") }
+            TextButton(onClick = onList) { Text("List") }
+        }
+        OutlinedTextField(
+            value = query, onValueChange = { query = it }, singleLine = true,
+            placeholder = { Text("Search your shelf") },
+            trailingIcon = { if (query.isNotEmpty()) TextButton(onClick = { query = "" }) { Text("✕") } },
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(10.dp))
+
+        val q = query.trim()
+        if (q.isNotEmpty()) {
+            // playlist didahulukan supaya hasil menunjuk ke buku yang paling berarti
+            val hits = books.sortedBy { if (it.playlistId != null) 0 else 1 }
+                .flatMap { b ->
+                    b.tracks.filter {
+                        it.title.contains(q, true) || it.artist.contains(q, true) || b.title.contains(q, true)
+                    }.map { b to it }
+                }
+                .distinctBy { it.second.videoId }
+            if (hits.isEmpty()) Text("Nothing on the shelf matches", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            LazyColumn(contentPadding = PaddingValues(bottom = 210.dp)) {
+                items(hits, key = { it.second.videoId }) { (book, track) ->
+                    Row(
+                        Modifier.fillMaxWidth().combinedClickable(
+                            onClick = {
+                                origin = TransformOrigin.Center
+                                focus = track.videoId
+                                openKey = book.key
+                            },
+                            onLongClick = { TrackMenu.show(track) }
+                        ).padding(vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        TrackCover(track.thumbnailUrl, 46.dp, 8.dp)
+                        Column(Modifier.weight(1f)) {
+                            Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                "${track.artist} · in ${book.title}", maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        } else {
+            BoxWithConstraints {
+                val room = maxWidth - 20.dp
+                val rows = mutableListOf<MutableList<Book>>()
+                var used = 0.dp
+                books.forEach { b ->
+                    val w = spineWidth(b) + 3.dp
+                    if (rows.isEmpty() || used + w > room) {
+                        rows.add(mutableListOf())
+                        used = 0.dp
+                    }
+                    rows.last().add(b)
+                    used += w
+                }
+                while (rows.size < 3) rows.add(mutableListOf())
+                LazyColumn(contentPadding = PaddingValues(bottom = 210.dp)) {
+                    items(rows.size) { n ->
+                        Column(Modifier.fillMaxWidth().background(Color(0xFF2A1D14))) {
+                            Row(
+                                Modifier.fillMaxWidth().height(192.dp).padding(horizontal = 10.dp),
+                                verticalAlignment = Alignment.Bottom,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                rows[n].forEach { book ->
+                                    Spine(book, marks[book.key] != null) { at ->
+                                        origin = TransformOrigin(
+                                            (at.x / view.width.coerceAtLeast(1)).coerceIn(0f, 1f),
+                                            (at.y / view.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                        )
+                                        focus = null
+                                        openKey = book.key
+                                    }
+                                }
+                            }
+                            Box(
+                                Modifier.fillMaxWidth().height(14.dp)
+                                    .background(Brush.verticalGradient(listOf(Color(0xFFA77B55), Color(0xFF5A3D28))))
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (creating) {
+        NewPlaylistDialog(
+            onCreate = { name ->
+                LibraryStore.createPlaylist(name)
+                creating = false
+            },
+            onDismiss = { creating = false }
+        )
+    }
+}
+
+@Composable
+private fun Spine(book: Book, marked: Boolean, onOpen: (Offset) -> Unit) {
+    val color = spineColor(book)
+    var center by remember { mutableStateOf(Offset.Zero) }
+    Canvas(
+        Modifier.width(spineWidth(book)).height(spineHeight(book))
+            .onGloballyPositioned { center = it.boundsInRoot().center }
+            .clickable { onOpen(center) }
+    ) {
+        val w = size.width
+        val h = size.height
+        val r = CornerRadius(5.dp.toPx())
+        drawRoundRect(color, cornerRadius = r)
+        drawRoundRect(
+            Brush.horizontalGradient(listOf(Color(0x55000000), Color(0x33FFFFFF), Color.Transparent, Color(0x66000000))),
+            cornerRadius = r
+        )
+        val gold = Color(0xFFD9BC7A)
+        for (y in floatArrayOf(14.dp.toPx(), 19.dp.toPx(), h - 30.dp.toPx())) {
+            drawRect(gold, Offset(0f, y), Size(w, 1.5.dp.toPx()))
+        }
+        val text = TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = Color.White.toArgb()
+            textSize = 13.dp.toPx()
+            typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+            textAlign = android.graphics.Paint.Align.CENTER
+        }
+        val room = h - 60.dp.toPx()
+        val title = TextUtils.ellipsize(book.title, text, room, TextUtils.TruncateAt.END).toString()
+        drawIntoCanvas {
+            val c = it.nativeCanvas
+            val mid = (24.dp.toPx() + (h - 34.dp.toPx())) / 2
+            c.save()
+            c.rotate(90f, w / 2, mid)
+            c.drawText(title, w / 2, mid + text.textSize * 0.35f, text)
+            c.restore()
+            text.textSize = 10.dp.toPx()
+            c.drawText(book.tracks.size.toString(), w / 2, h - 12.dp.toPx(), text)
+        }
+        if (marked) {
+            val left = w * 0.62f
+            val wide = 7.dp.toPx()
+            val long = 30.dp.toPx()
+            val tail = Path().apply {
+                moveTo(left, 0f)
+                lineTo(left + wide, 0f)
+                lineTo(left + wide, long)
+                lineTo(left + wide / 2, long - wide * 0.8f)
+                lineTo(left, long)
+                close()
+            }
+            drawPath(tail, Ribbon)
+        }
+    }
+}
+
+@Composable
+private fun OpenBook(
+    book: Book, color: Color, origin: TransformOrigin, start: String?,
+    onMark: (String) -> Unit, onManage: (String) -> Unit, onClose: () -> Unit
+) {
+    val context = LocalContext.current
+    val zoom = remember { Animatable(0f) }
+    val flip = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        zoom.animateTo(1f, tween(320))
+        flip.animateTo(1f, tween(520))
+    }
+
+    val playing = NetaPlayer.current
+    val inBook = playing != null && book.tracks.any { it.videoId == playing.videoId }
+    LaunchedEffect(playing?.videoId) { if (inBook) onMark(playing!!.videoId) }
+    val shown = if (inBook) playing else book.tracks.firstOrNull { it.videoId == start } ?: book.tracks.firstOrNull()
+
+    var lyrics by remember { mutableStateOf<Lyrics?>(null) }
+    var line by remember { mutableStateOf("") }
+    LaunchedEffect(playing?.videoId, inBook) {
+        lyrics = null
+        line = ""
+        if (inBook && playing != null) lyrics = runCatching { LyricsRepo.load(playing) }.getOrNull()
+    }
+    LaunchedEffect(lyrics) {
+        val l = lyrics ?: return@LaunchedEffect
+        if (!l.synced) return@LaunchedEffect
+        while (true) {
+            val at = NetaPlayer.position()
+            line = l.lines.lastOrNull { it.timeMs <= at }?.text.orEmpty()
+            delay(400)
+        }
+    }
+
+    fun play(index: Int) {
+        if (book.offline) NetaPlayer.playCycle(context, book.tracks, index)
+        else NetaPlayer.playAll(context, book.tracks, index)
+        onMark(book.tracks[index].videoId)
+    }
+
+    Box(
+        Modifier.fillMaxSize().padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 190.dp)
+            .graphicsLayer {
+                val t = zoom.value
+                scaleX = 0.15f + 0.85f * t
+                scaleY = 0.15f + 0.85f * t
+                alpha = t
+                transformOrigin = origin
+            }
+    ) {
+        Column(
+            Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp)).background(Paper).padding(horizontal = 14.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onClose) { Text("‹ Shelf", color = Ink) }
+                Spacer(Modifier.weight(1f))
+                if (book.playlistId != null) {
+                    TextButton(onClick = { onManage(book.playlistId) }) { Text("Manage", color = Ink) }
+                }
+                TextButton(onClick = { play(0) }, enabled = book.tracks.isNotEmpty()) { Text("Play all", color = Ink) }
+            }
+            Text(
+                book.title, style = MaterialTheme.typography.titleLarge, color = Ink, fontWeight = FontWeight.Bold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+            if (shown != null) {
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    TrackCover(shown.thumbnailUrl, 104.dp, 8.dp, 544)
+                    Column(Modifier.weight(1f)) {
+                        Text(shown.title, color = Ink, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(shown.artist, color = Faded, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (line.isNotBlank()) Text(
+                            line, color = Ink, fontStyle = FontStyle.Italic, maxLines = 2,
+                            overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(top = 6.dp)
+                        )
+                    }
+                }
+            }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0x33000000)))
+
+            if (book.tracks.isEmpty()) {
+                Text(
+                    "This book is still empty. Use ··· in Now Playing → Add to playlist",
+                    color = Faded, modifier = Modifier.padding(vertical = 16.dp)
+                )
+            } else BoxWithConstraints(Modifier.weight(1f)) {
+                val perPage = ((maxHeight - 26.dp) / 50.dp).toInt().coerceAtLeast(2)
+                val pages = book.tracks.chunked(perPage)
+                val first = book.tracks.indexOfFirst { it.videoId == start }.coerceAtLeast(0) / perPage
+                val pager = rememberPagerState(initialPage = first) { pages.size }
+                Column {
+                    HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth()) { page ->
+                        Column(
+                            Modifier.fillMaxSize().graphicsLayer {
+                                val off = (pager.currentPage - page) + pager.currentPageOffsetFraction
+                                rotationY = -off.coerceIn(-1f, 1f) * 55f
+                                transformOrigin = TransformOrigin(if (off > 0f) 1f else 0f, 0.5f)
+                                cameraDistance = 16f * density
+                            }.background(Paper)
+                        ) {
+                            pages.getOrElse(page) { emptyList() }.forEachIndexed { i, track ->
+                                val active = track.videoId == playing?.videoId
+                                Row(
+                                    Modifier.fillMaxWidth().height(50.dp)
+                                        .background(if (track.videoId == start || active) Color(0x14000000) else Color.Transparent)
+                                        .combinedClickable(
+                                            onClick = { play(page * perPage + i) },
+                                            onLongClick = { TrackMenu.show(track) }
+                                        ),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Box(Modifier.width(4.dp).fillMaxHeight().background(if (active) Ribbon else Color.Transparent))
+                                    Text("${page * perPage + i + 1}", color = Faded, modifier = Modifier.width(24.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(track.title, color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(
+                                            track.artist, color = Faded, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                            style = MaterialTheme.typography.bodySmall
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Text(
+                        "Page ${pager.currentPage + 1} of ${pages.size}", color = Faded, textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.bodySmall, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                    )
+                }
+            }
+        }
+        // sampul yang membuka
+        if (flip.value < 1f) {
+            Box(
+                Modifier.fillMaxSize().graphicsLayer {
+                    rotationY = -100f * flip.value
+                    transformOrigin = TransformOrigin(0f, 0.5f)
+                    cameraDistance = 16f * density
+                }.clip(RoundedCornerShape(14.dp)).background(color),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    book.title, color = Color.White, style = MaterialTheme.typography.headlineMedium,
+                    textAlign = TextAlign.Center, modifier = Modifier.padding(24.dp)
+                )
+            }
+        }
+    }
+}

@@ -37,14 +37,29 @@ fun LibraryScreen() {
         return
     }
 
+    // tampilan rak adalah bawaan; pilihan "List" diingat
+    val prefs = LocalContext.current.getSharedPreferences("shelf", android.content.Context.MODE_PRIVATE)
+    var shelf by remember { mutableStateOf(prefs.getBoolean("shelf", true)) }
+    fun show(asShelf: Boolean) {
+        shelf = asShelf
+        prefs.edit().putBoolean("shelf", asShelf).apply()
+    }
+    if (shelf) {
+        BookshelfScreen(onManage = { openId = it }, onList = { show(false) })
+        return
+    }
+
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
-        Text(
-            "Library",
-            style = MaterialTheme.typography.headlineMedium,
-            color = MaterialTheme.colorScheme.onBackground,
-            modifier = Modifier.padding(vertical = 12.dp)
-        )
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Library",
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.weight(1f).padding(vertical = 12.dp)
+            )
+            TextButton(onClick = { show(true) }) { Text("Shelf") }
+        }
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             (listOf("Favorites", "Recent", "Playlists", "Downloads") +
                 (if (com.neta.player.data.YtAuth.loggedIn) listOf("YouTube Music") else emptyList())).forEachIndexed { index, label ->
