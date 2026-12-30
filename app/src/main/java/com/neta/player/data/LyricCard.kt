@@ -1,5 +1,6 @@
 package com.neta.player.data
 
+import com.neta.player.R
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -40,22 +41,21 @@ object LyricCard {
         return Rect(x, y, x + s, y + s)
     }
 
+    // Gambar ombak NETA; dimuat sekali saat aplikasi dibuka.
+    private var mark: Bitmap? = null
+
+    fun init(context: Context) {
+        if (mark == null) mark = BitmapFactory.decodeResource(context.resources, R.drawable.logo_neta)
+    }
+
     internal fun logo(c: Canvas, x: Float, y: Float, s: Float) {
-        val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        p.shader = LinearGradient(x, y, x + s, y + s, 0xFF7C4DFF.toInt(), 0xFF00C8D7.toInt(), Shader.TileMode.CLAMP)
-        c.drawRoundRect(RectF(x, y, x + s, y + s), s * 0.26f, s * 0.26f, p)
-        p.shader = null
+        val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         p.color = Color.WHITE
-        p.style = Paint.Style.STROKE
-        p.strokeWidth = s * 0.11f
-        p.strokeCap = Paint.Cap.ROUND
-        p.strokeJoin = Paint.Join.ROUND
-        val n = Path()
-        n.moveTo(x + s * 0.30f, y + s * 0.72f)
-        n.lineTo(x + s * 0.30f, y + s * 0.28f)
-        n.lineTo(x + s * 0.70f, y + s * 0.72f)
-        n.lineTo(x + s * 0.70f, y + s * 0.28f)
-        c.drawPath(n, p)
+        c.drawRoundRect(RectF(x, y, x + s, y + s), s * 0.26f, s * 0.26f, p)
+        val art = mark ?: return
+        val w = s * 0.86f
+        val h = w * art.height / art.width
+        c.drawBitmap(art, null, RectF(x + (s - w) / 2, y + (s - h) / 2, x + (s + w) / 2, y + (s + h) / 2), p)
     }
 
     private fun layout(text: String, paint: TextPaint, width: Int, lines: Int): StaticLayout =

@@ -32,6 +32,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) handleLink(intent)
         LibraryStore.init(this)
+        com.neta.player.data.LyricCard.init(this)
         com.neta.player.data.YtAuth.init(this)
         com.neta.player.data.YtSync.init(this)
         com.neta.player.data.UiPrefs.init(this)
