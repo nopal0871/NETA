@@ -16,25 +16,19 @@ import androidx.core.content.FileProvider
 import java.io.ByteArrayOutputStream
 import java.io.File
 import kotlin.math.PI
-import kotlin.math.cos
 import kotlin.math.max
-import kotlin.math.sin
 
 // Foto bergerak: kartu mengambang dan berayun 3 detik, watermark muncul dari bawah.
 object MotionPhoto {
     private const val FPS = 30
     private const val FRAMES = 90
 
-    class Scene(
-        val photo: Bitmap, val art: Bitmap?, val title: String?, val artist: String,
-        val x: Float, val y: Float, val scale: Float
-    )
+    class Scene(val photo: Bitmap, val front: Bitmap?, val cards: List<PhotoCard.Item>)
 
     fun still(s: Scene, soft: Bitmap): Bitmap {
         val out = Bitmap.createBitmap(s.photo.width, s.photo.height, Bitmap.Config.ARGB_8888)
         PhotoCard.draw(
-            Canvas(out), out.width.toFloat(), out.height.toFloat(), s.photo, soft, s.art,
-            s.title, s.artist, s.x, s.y, s.scale
+            Canvas(out), out.width.toFloat(), out.height.toFloat(), s.photo, soft, s.cards, s.front
         )
         return out
     }
@@ -46,6 +40,7 @@ object MotionPhoto {
         val h = max(16, (s.photo.height * k).toInt() / 16 * 16)
         val small = Bitmap.createScaledBitmap(s.photo, w, h, true)
         val soft = PhotoCard.blur(small)
+        val front = s.front?.let { Bitmap.createScaledBitmap(it, w, h, true) }
         val frame = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(frame)
 
@@ -96,8 +91,7 @@ object MotionPhoto {
                 val phase = (2 * PI * n / FRAMES).toFloat()
                 val rise = ((t - 0.3f) / 1.1f).coerceIn(0f, 1f)
                 PhotoCard.draw(
-                    canvas, w.toFloat(), h.toFloat(), small, soft, s.art, s.title, s.artist,
-                    s.x, s.y + sin(phase) * 0.014f, s.scale, cos(phase) * 2f,
+                    canvas, w.toFloat(), h.toFloat(), small, soft, s.cards, front, phase,
                     1f - (1f - rise) * (1f - rise)
                 )
                 val c = surface.lockHardwareCanvas()

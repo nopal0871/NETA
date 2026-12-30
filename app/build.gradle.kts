@@ -59,6 +59,7 @@ dependencies {
     implementation("io.ktor:ktor-client-okhttp:3.5.2")
     implementation("io.ktor:ktor-client-content-negotiation:3.5.2")
     implementation("io.ktor:ktor-serialization-kotlinx-json:3.5.2")
+    implementation("com.google.mlkit:segmentation-selfie:16.0.0-beta6")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

@@ -6,12 +6,15 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -19,12 +22,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
+import com.neta.player.data.Cutout
 import com.neta.player.data.LibraryStore
 import com.neta.player.data.LyricCard
 import com.neta.player.data.MotionPhoto
@@ -38,6 +43,17 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private const val MAX_CARDS = 5
+
+private data class Sticker(
+    val track: Track?, val x: Float = 0.5f, val y: Float = 0.75f, val scale: Float = 1f,
+    val angle: Float = 0f, val big: Boolean = false, val behind: Boolean = false
+)
+
+private fun Sticker.item(arts: Map<String, Bitmap?>): PhotoCard.Item? = track?.let {
+    PhotoCard.Item(it.title, it.artist, arts[it.videoId], x, y, scale, angle, big, behind)
+}
+
 @Composable
 fun PhotoSongScreen(onClose: () -> Unit) {
     val context = LocalContext.current
@@ -47,15 +63,16 @@ fun PhotoSongScreen(onClose: () -> Unit) {
     var base by remember { mutableStateOf<Bitmap?>(null) }
     var photo by remember { mutableStateOf<Bitmap?>(null) }
     var soft by remember { mutableStateOf<Bitmap?>(null) }
-    var track by remember { mutableStateOf(NetaPlayer.current) }
-    var art by remember { mutableStateOf<Bitmap?>(null) }
+    val cards = remember { mutableStateListOf(Sticker(NetaPlayer.current)) }
+    var selected by remember { mutableIntStateOf(0) }
+    val arts = remember { mutableStateMapOf<String, Bitmap?>() }
+    var mask by remember { mutableStateOf<Bitmap?>(null) }
+    var front by remember { mutableStateOf<Bitmap?>(null) }
+    var finding by remember { mutableStateOf(false) }
     var exposure by remember { mutableFloatStateOf(0f) }
     var gamma by remember { mutableFloatStateOf(1f) }
     var saturation by remember { mutableFloatStateOf(1f) }
     var filter by remember { mutableIntStateOf(0) }
-    var cardScale by remember { mutableFloatStateOf(1f) }
-    var cx by remember { mutableFloatStateOf(0.5f) }
-    var cy by remember { mutableFloatStateOf(0.75f) }
     var tab by remember { mutableIntStateOf(0) }
     var note by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -92,19 +109,50 @@ fun PhotoSongScreen(onClose: () -> Unit) {
         soft = done.second
         photo = done.first
     }
-    LaunchedEffect(track?.videoId) {
-        art = null
-        art = withContext(Dispatchers.IO) { LyricCard.cover(track?.thumbnailUrl) }
+    LaunchedEffect(cards.map { it.track?.videoId }) {
+        cards.mapNotNull { it.track }.forEach { t ->
+            if (arts[t.videoId] == null) {
+                arts[t.videoId] = withContext(Dispatchers.IO) { LyricCard.cover(t.thumbnailUrl) }
+            }
+        }
+    }
+    // Orang hanya dicari kalau ada kartu yang diminta di belakangnya.
+    val wantCut = cards.any { it.behind }
+    LaunchedEffect(base) { mask = null }
+    LaunchedEffect(base, wantCut) {
+        val b = base ?: return@LaunchedEffect
+        if (!wantCut) return@LaunchedEffect
+        finding = true
+        note = "Finding people..."
+        mask = withContext(Dispatchers.Default) { runCatching { Cutout.mask(b) }.getOrNull() }
+        note = if (mask == null) "No person found in this photo" else ""
+        finding = false
+    }
+    LaunchedEffect(photo, mask) {
+        val p = photo
+        val m = mask
+        front = if (p == null || m == null) null else withContext(Dispatchers.Default) { Cutout.apply(p, m) }
+    }
+
+    fun edit(change: (Sticker) -> Sticker) {
+        if (selected in cards.indices) cards[selected] = change(cards[selected])
+    }
+
+    // Kartu teratas di bawah jari: kartu depan dulu, baru yang di belakang orang.
+    fun pick(x: Float, y: Float, w: Float, h: Float) {
+        val order = cards.indices.reversed().sortedBy { cards[it].behind }
+        val found = order.firstOrNull { n -> cards[n].item(arts)?.let { PhotoCard.hit(it, x, y, w, h) } == true }
+        if (found != null) selected = found
     }
 
     // kind: 0 PNG, 1 JPG, 2 Live, 3 Video, 4 bagikan foto, 5 bagikan video.
     fun export(kind: Int) {
         val p = photo ?: return
         val s = soft ?: return
-        if (busy) return
+        if (busy || finding) return
         busy = true
         note = "Rendering..."
-        val scene = MotionPhoto.Scene(p, art, track?.title, track?.artist.orEmpty(), cx, cy, cardScale)
+        val scene = MotionPhoto.Scene(p, if (wantCut) front else null, cards.mapNotNull { it.item(arts) })
         scope.launch {
             val result = withContext(Dispatchers.Default) {
                 runCatching {
@@ -149,39 +197,94 @@ fun PhotoSongScreen(onClose: () -> Unit) {
                     Text("Take or choose a photo", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
                     Canvas(
-                        Modifier.aspectRatio(p.width.toFloat() / p.height).pointerInput(Unit) {
-                            detectDragGestures { change, drag ->
-                                change.consume()
-                                cx = (cx + drag.x / size.width).coerceIn(0f, 1f)
-                                cy = (cy + drag.y / size.height).coerceIn(0f, 1f)
+                        Modifier.aspectRatio(p.width.toFloat() / p.height)
+                            .pointerInput(Unit) {
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                    pick(down.position.x, down.position.y, size.width.toFloat(), size.height.toFloat())
+                                }
                             }
-                        }
+                            .pointerInput(Unit) {
+                                // satu jari geser, dua jari perbesar dan putar
+                                detectTransformGestures { _, pan, zoom, rotation ->
+                                    edit {
+                                        it.copy(
+                                            x = (it.x + pan.x / size.width).coerceIn(0f, 1f),
+                                            y = (it.y + pan.y / size.height).coerceIn(0f, 1f),
+                                            scale = (it.scale * zoom).coerceIn(0.25f, 3f),
+                                            angle = (it.angle + rotation + 540f) % 360f - 180f
+                                        )
+                                    }
+                                }
+                            }
                     ) {
-                        val t = track
+                        val items = cards.mapNotNull { it.item(arts) }
+                        val current = cards.getOrNull(selected)?.item(arts)
                         drawIntoCanvas {
                             PhotoCard.draw(
-                                it.nativeCanvas, size.width, size.height, p, s, art,
-                                t?.title, t?.artist.orEmpty(), cx, cy, cardScale
+                                it.nativeCanvas, size.width, size.height, p, s, items,
+                                if (wantCut) front else null
                             )
+                            if (cards.size > 1 && current != null) {
+                                PhotoCard.outline(it.nativeCanvas, current, size.width, size.height)
+                            }
                         }
                     }
                 }
             }
             if (note.isNotEmpty()) Text(note, color = MaterialTheme.colorScheme.primary)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = tab == 0, onClick = { tab = 0 }, label = { Text("Song") })
-                FilterChip(selected = tab == 1, onClick = { tab = 1 }, label = { Text("Adjust") })
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                cards.indices.forEach { n ->
+                    FilterChip(selected = selected == n, onClick = { selected = n }, label = { Text("${n + 1}") })
+                }
+                if (cards.size < MAX_CARDS) AssistChip(
+                    onClick = {
+                        cards.add(Sticker(null, y = 0.15f + 0.15f * cards.size))
+                        selected = cards.lastIndex
+                        tab = 0
+                        note = "Pick a song for card ${cards.size}"
+                    },
+                    label = { Text("+ Card") }
+                )
+                if (cards.size > 1) AssistChip(
+                    onClick = {
+                        cards.removeAt(selected)
+                        selected = selected.coerceAtMost(cards.lastIndex)
+                    },
+                    label = { Text("Remove") }
+                )
             }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("Song", "Card", "Photo").forEachIndexed { i, name ->
+                    FilterChip(selected = tab == i, onClick = { tab = i }, label = { Text(name) })
+                }
+            }
+            val card = cards.getOrNull(selected) ?: cards.first()
             Box(Modifier.height(210.dp).fillMaxWidth()) {
-                if (tab == 0) SongPicker(track) { track = it }
-                else Column(Modifier.fillMaxSize()) {
-                    Line("Exposure", exposure, -1f..1f) { exposure = it }
-                    Line("Gamma", gamma, 0.5f..2f) { gamma = it }
-                    Line("Saturation", saturation, 0f..2f) { saturation = it }
-                    Line("Card size", cardScale, 0.6f..1.25f) { cardScale = it }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("Normal", "Mono", "Sepia").forEachIndexed { i, name ->
-                            FilterChip(selected = filter == i, onClick = { filter = i }, label = { Text(name) })
+                when (tab) {
+                    0 -> SongPicker(card.track) { t ->
+                        edit { it.copy(track = t) }
+                        note = ""
+                    }
+                    1 -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(selected = !card.big, onClick = { edit { it.copy(big = false) } }, label = { Text("Small") })
+                            FilterChip(selected = card.big, onClick = { edit { it.copy(big = true) } }, label = { Text("Large") })
+                            FilterChip(selected = card.behind, onClick = { edit { it.copy(behind = !it.behind) } }, label = { Text("Behind person") })
+                        }
+                        Line("Size", card.scale, 0.25f..3f) { v -> edit { it.copy(scale = v) } }
+                        Line("Rotate", card.angle, -180f..180f) { v -> edit { it.copy(angle = v) } }
+                        TextButton(onClick = { edit { it.copy(angle = 0f) } }) { Text("Straighten") }
+                        Text("On the photo: drag to move, pinch to resize, twist to rotate", style = MaterialTheme.typography.bodySmall)
+                    }
+                    else -> Column(Modifier.fillMaxSize()) {
+                        Line("Exposure", exposure, -1f..1f) { exposure = it }
+                        Line("Gamma", gamma, 0.5f..2f) { gamma = it }
+                        Line("Saturation", saturation, 0f..2f) { saturation = it }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("Normal", "Mono", "Sepia").forEachIndexed { i, name ->
+                                FilterChip(selected = filter == i, onClick = { filter = i }, label = { Text(name) })
+                            }
                         }
                     }
                 }
