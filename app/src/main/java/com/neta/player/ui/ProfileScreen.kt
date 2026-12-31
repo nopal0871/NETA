@@ -35,6 +35,8 @@ fun ProfileScreen() {
     var showEq by rememberSaveable { mutableStateOf(false) }
     var showPhoto by rememberSaveable { mutableStateOf(false) }
     if (showPhoto) PhotoSongScreen { showPhoto = false }
+    var showArena by rememberSaveable { mutableStateOf(false) }
+    if (showArena) ArenaScreen { showArena = false }
     com.neta.player.data.YtAuth.init(androidx.compose.ui.platform.LocalContext.current)
     androidx.compose.runtime.LaunchedEffect(com.neta.player.data.YtAuth.loggedIn) {
         com.neta.player.data.YtAuth.refreshName()
@@ -90,6 +92,7 @@ fun ProfileScreen() {
                 showPlayback = true
             }
             Item("Photo + song", "Put a song card on your photo") { showPhoto = true }
+            Item("Arena", "Music challenge games") { showArena = true }
             Item("Equalizer", com.neta.player.playback.Eq.summary()) { showEq = true }
             Item("Crossfade", com.neta.player.data.UiPrefs.crossfadeSummary()) {
                 showCrossfade = true
