@@ -1,6 +1,20 @@
 package com.neta.player.ui
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RadialGradient
+import android.graphics.Shader
+import android.graphics.Typeface
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.core.content.ContextCompat
+import com.neta.player.R
+import com.neta.player.data.LyricCard
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -42,6 +56,67 @@ private fun same(a: Track, b: Track): Boolean {
 
 private fun label(seconds: Float) = if (seconds < 1f) "${seconds}s" else "${seconds.toInt()}s"
 
+// Warna tiap tahap durasi pada bar.
+private val BAR = listOf(
+    0xFFFF3B30, 0xFFFF6B2C, 0xFFFF9500, 0xFFFFCC00, 0xFFB8E02A, 0xFF30D158,
+    0xFF00C7BE, 0xFF32ADE6, 0xFF0A84FF, 0xFF5E5CE6, 0xFFAF52DE, 0xFFFF2D92
+)
+
+// Warna api: 0 abu, 3 kuning, 10 jingga, 50 merah, lalu ganti tiap 100.
+private fun flame(streak: Int): Long = when {
+    streak < 3 -> 0xFF8E8E93
+    streak < 10 -> 0xFFFFD60A
+    streak < 50 -> 0xFFFF8A00
+    streak < 100 -> 0xFFFF3B30
+    else -> listOf(0xFFAF52DE, 0xFF0A84FF, 0xFF00D1D1, 0xFF30D158, 0xFFFF2D92)[(streak / 100 - 1) % 5]
+}
+
+private fun poster(context: Context, streak: Int, best: Int): Bitmap {
+    val out = Bitmap.createBitmap(1080, 1920, Bitmap.Config.ARGB_8888)
+    val c = Canvas(out)
+    val color = flame(streak).toInt()
+    c.drawColor(0xFF0B0B0F.toInt())
+    val glow = Paint(Paint.ANTI_ALIAS_FLAG)
+    glow.shader = RadialGradient(540f, 700f, 900f, (color and 0x00FFFFFF) or 0x77000000, 0, Shader.TileMode.CLAMP)
+    c.drawRect(0f, 0f, 1080f, 1920f, glow)
+    val icon = ContextCompat.getDrawable(context, R.drawable.ic_flame)!!.mutate()
+    icon.setTint(color)
+    icon.setBounds(210, 260, 870, 920)
+    icon.draw(c)
+    val text = Paint(Paint.ANTI_ALIAS_FLAG)
+    text.textAlign = Paint.Align.CENTER
+    fun line(value: String, y: Float, size: Float, tint: Int) {
+        text.textSize = size
+        text.color = tint
+        c.drawText(value, 540f, y, text)
+    }
+    text.typeface = Typeface.DEFAULT_BOLD
+    line(streak.toString(), 1260f, 320f, -1)
+    line("STREAK", 1370f, 72f, color)
+    line("Best $best", 1500f, 56f, -1)
+    text.typeface = Typeface.DEFAULT
+    line("Arena \u00B7 Guess the intro", 1600f, 44f, 0xB0FFFFFF.toInt())
+    LyricCard.logo(c, 480f, 1700f, 120f)
+    return out
+}
+
+@Composable
+private fun DurationBar(level: Int, played: Float) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        STEPS.forEachIndexed { i, end ->
+            val begin = if (i == 0) 0f else STEPS[i - 1]
+            val fill = ((played - begin) / (end - begin)).coerceIn(0f, 1f)
+            val tint = Color(BAR[i])
+            Box(
+                Modifier.weight(1f).height(14.dp).clip(RoundedCornerShape(50))
+                    .background(if (i <= level) tint.copy(alpha = 0.3f) else Color.Gray.copy(alpha = 0.2f))
+            ) {
+                Box(Modifier.fillMaxHeight().fillMaxWidth(fill).background(tint))
+            }
+        }
+    }
+}
+
 @Composable
 internal fun ArenaScreen(onDismiss: () -> Unit) {
     val context = LocalContext.current
@@ -53,8 +128,11 @@ internal fun ArenaScreen(onDismiss: () -> Unit) {
     var level by remember { mutableIntStateOf(0) }
     var result by remember { mutableStateOf<String?>(null) }
     var note by remember { mutableStateOf("") }
-    var score by remember { mutableIntStateOf(0) }
-    var best by remember { mutableIntStateOf(prefs.getInt("best", 0)) }
+    var streak by remember { mutableIntStateOf(prefs.getInt("streak", 0)) }
+    var best by remember { mutableIntStateOf(prefs.getInt("bestStreak", 0)) }
+    var ended by remember { mutableIntStateOf(0) }
+    var played by remember { mutableFloatStateOf(0f) }
+    var token by remember { mutableIntStateOf(0) }
     var query by remember { mutableStateOf("") }
     var hits by remember { mutableStateOf(emptyList<Track>()) }
     val pool = remember { mutableListOf<Track>() }
@@ -70,6 +148,8 @@ internal fun ArenaScreen(onDismiss: () -> Unit) {
         result = null
         level = 0
         query = ""
+        token = 0
+        played = 0f
         note = "Picking a song..."
         LibraryStore.init(context)
         var tries = 0
@@ -107,13 +187,27 @@ internal fun ArenaScreen(onDismiss: () -> Unit) {
         hits = withContext(Dispatchers.IO) { runCatching { searchSongs(query.trim()) }.getOrDefault(emptyList()) }.take(8)
     }
 
-    fun finish(points: Int) {
-        score = if (points > 0) score + points else 0
-        if (score > best) {
-            best = score
-            prefs.edit().putInt("best", best).apply()
-        }
-        result = if (points > 0) "Correct! +$points" else "Streak over"
+    LaunchedEffect(token) {
+        if (token == 0) return@LaunchedEffect
+        val length = STEPS[level]
+        val start = withFrameNanos { it }
+        do {
+            played = minOf((withFrameNanos { it } - start) / 1_000_000_000f, length)
+        } while (played < length)
+    }
+
+    fun play() {
+        clip?.play(STEPS[level])
+        played = 0f
+        token++
+    }
+
+    fun finish(correct: Boolean) {
+        ended = if (correct) 0 else streak
+        streak = if (correct) streak + 1 else 0
+        best = maxOf(best, streak)
+        prefs.edit().putInt("streak", streak).putInt("bestStreak", best).apply()
+        result = if (correct) "Correct!" else "Missed. Streak was $ended"
         hits = emptyList()
         query = ""
     }
@@ -121,8 +215,8 @@ internal fun ArenaScreen(onDismiss: () -> Unit) {
     fun guess(track: Track) {
         val right = answer ?: return
         when {
-            same(track, right) -> finish(STEPS.size - level)
-            level == STEPS.lastIndex -> finish(0)
+            same(track, right) -> finish(true)
+            level == STEPS.lastIndex -> finish(false)
             else -> {
                 level++
                 note = "Not ${track.title}. You now get ${label(STEPS[level])}."
@@ -142,24 +236,41 @@ internal fun ArenaScreen(onDismiss: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             val color = MaterialTheme.colorScheme.onBackground
+            val shown = if (streak > 0) streak else ended
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Arena \u00B7 Guess the intro", Modifier.weight(1f), color = color, style = MaterialTheme.typography.titleLarge)
                 TextButton(onClick = onDismiss) { Text("Close") }
             }
-            Text("Streak $score \u00B7 Best $best", color = color)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(false to "My taste", true to "Anything").forEach { (value, name) ->
-                    FilterChip(
-                        selected = wide == value,
-                        onClick = {
-                            if (wide != value) {
-                                pool.clear()
-                                wide = value
-                                prefs.edit().putBoolean("wide", value).apply()
-                            }
-                        },
-                        label = { Text(name) }
-                    )
+            if (query.isEmpty()) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(painterResource(R.drawable.ic_flame), "Streak", Modifier.size(52.dp), tint = Color(flame(streak)))
+                        Text("$streak", color = Color(flame(streak)), style = MaterialTheme.typography.headlineSmall)
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text("Best", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("$best", color = color, style = MaterialTheme.typography.headlineSmall)
+                        TextButton(onClick = {
+                            runCatching { LyricCard.share(context, poster(context, shown, best)) }
+                                .onFailure { note = "Share failed" }
+                        }) { Text("Share poster") }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(false to "My taste", true to "Anything").forEach { (value, name) ->
+                        FilterChip(
+                            selected = wide == value,
+                            onClick = {
+                                if (wide != value) {
+                                    pool.clear()
+                                    wide = value
+                                    prefs.edit().putBoolean("wide", value).apply()
+                                }
+                            },
+                            label = { Text(name) }
+                        )
+                    }
                 }
             }
             if (note.isNotEmpty()) Text(note, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -180,17 +291,21 @@ internal fun ArenaScreen(onDismiss: () -> Unit) {
                     }) { Text("Play full song") }
                 }
             } else {
-                Button(onClick = { clip?.play(STEPS[level]) }, Modifier.fillMaxWidth().height(64.dp)) {
-                    Text("\u25B6  Play ${label(STEPS[level])}")
-                }
-                Row {
-                    TextButton(enabled = level < STEPS.lastIndex, onClick = {
+                DurationBar(level, played)
+                Text(label(STEPS[level]), Modifier.align(Alignment.CenterHorizontally), color = Color(BAR[level]))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(enabled = level < STEPS.lastIndex, modifier = Modifier.weight(1f), onClick = {
                         level++
                         note = ""
-                        clip?.play(STEPS[level])
+                        play()
                     }) { Text("Longer") }
-                    Spacer(Modifier.weight(1f))
-                    TextButton(onClick = { finish(0) }) { Text("Give up") }
+                    FilledIconButton(
+                        onClick = { play() },
+                        modifier = Modifier.size(84.dp),
+                        shape = CircleShape,
+                        colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color(BAR[level]), contentColor = Color.White)
+                    ) { Icon(painterResource(R.drawable.ic_play), "Play", Modifier.size(44.dp)) }
+                    TextButton(modifier = Modifier.weight(1f), onClick = { finish(false) }) { Text("Give up") }
                 }
                 OutlinedTextField(
                     value = query, onValueChange = { query = it }, singleLine = true,
