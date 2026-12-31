@@ -1,0 +1,13 @@
+-dontobfuscate
+-ignorewarnings
+-keepattributes *Annotation*,InnerClasses,Signature
+-keep class com.metrolist.** { *; }
+-keep class org.mozilla.** { *; }
+-keep class org.schabi.** { *; }
+-keep class com.google.mlkit.** { *; }
+-keep class com.google.android.gms.internal.** { *; }
+-keep class com.google.zxing.** { *; }
+-keep class com.journeyapps.** { *; }
+-keep class **$$serializer { *; }
+-keepclassmembers class ** { *** Companion; }
+-keepclasseswithmembers class ** { kotlinx.serialization.KSerializer serializer(...); }

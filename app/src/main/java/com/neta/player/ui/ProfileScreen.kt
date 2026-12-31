@@ -20,6 +20,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 
 @Composable
 fun ProfileScreen() {
@@ -101,6 +102,17 @@ fun ProfileScreen() {
                     "Sync with YouTube Music",
                     if (com.neta.player.data.YtSync.enabled) "On: likes and playlists sync both ways" else "Off: likes stay on this device"
                 ) { com.neta.player.data.YtSync.turn(!com.neta.player.data.YtSync.enabled) }
+            }
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val scope = androidx.compose.runtime.rememberCoroutineScope()
+            Item("Check for updates", "Get the newest NETA build") {
+                scope.launch {
+                    val message = com.neta.player.data.AppUpdate.check(context, true)
+                    if (message.isNotEmpty()) android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+            Item("Automatic update check", if (com.neta.player.data.AppUpdate.auto) "On" else "Off") {
+                com.neta.player.data.AppUpdate.toggle(context)
             }
             Item("Playback log", "Share events to track the repeat bug") {
                 com.neta.player.playback.NetaPlayer.shareLog()

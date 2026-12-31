@@ -69,6 +69,7 @@ class MainActivity : ComponentActivity() {
                 fontFamily = com.neta.player.data.FontStore.family
             ) {
                 NetaApp()
+                com.neta.player.ui.UpdateDialog()
             }
         }
     }
