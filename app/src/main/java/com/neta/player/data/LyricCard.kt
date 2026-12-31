@@ -48,14 +48,14 @@ object LyricCard {
         if (mark == null) mark = BitmapFactory.decodeResource(context.resources, R.drawable.logo_neta)
     }
 
+    // Watermark: hanya ombaknya, tanpa kotak latar.
     internal fun logo(c: Canvas, x: Float, y: Float, s: Float) {
-        val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        p.color = Color.WHITE
-        c.drawRoundRect(RectF(x, y, x + s, y + s), s * 0.26f, s * 0.26f, p)
         val art = mark ?: return
-        val w = s * 0.86f
+        val w = s * 1.15f
         val h = w * art.height / art.width
-        c.drawBitmap(art, null, RectF(x + (s - w) / 2, y + (s - h) / 2, x + (s + w) / 2, y + (s + h) / 2), p)
+        val left = x + (s - w) / 2
+        val top = y + (s - h) / 2
+        c.drawBitmap(art, null, RectF(left, top, left + w, top + h), Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
     }
 
     private fun layout(text: String, paint: TextPaint, width: Int, lines: Int): StaticLayout =

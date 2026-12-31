@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/logo_neta"
+    android:insetLeft="23.5%"
+    android:insetRight="26.5%"
+    android:insetTop="31.94%"
+    android:insetBottom="33.98%" />
