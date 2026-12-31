@@ -269,7 +269,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
             val screenWidth = maxWidth
             val cardSize = screenWidth * 0.62f
             val cd = com.neta.player.data.UiPrefs.coverStyle == 1
-            val caseWidth = screenWidth - 24.dp
+            val caseWidth = screenWidth * 0.84f
             val caseHeight = caseWidth * (264f / 314f)
             val discHeld = remember { BooleanArray(1) }
 
@@ -401,8 +401,8 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                     LyricsView(lyrics, lyricsLoading, Modifier.fillMaxSize())
                 } else HorizontalPager(
                     state = pager,
-                    contentPadding = PaddingValues(horizontal = if (cd) 12.dp else (screenWidth - cardSize) / 2),
-                    pageSpacing = if (cd) 12.dp else (-cardSize * 0.18f),
+                    contentPadding = PaddingValues(horizontal = (screenWidth - if (cd) caseWidth else cardSize) / 2),
+                    pageSpacing = if (cd) (screenWidth - caseWidth) / 2 else (-cardSize * 0.18f),
                     modifier = Modifier.fillMaxWidth().height(if (cd) caseHeight else cardSize + 24.dp)
                 ) { page ->
                     val item = items.getOrNull(page)
@@ -415,7 +415,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                             CdCase(
                                 track = item,
                                 art = art,
-                                length = if (mine && duration > 0) time(duration) else "NETA",
+                                length = if (mine && duration > 0) time(shown) + " / " + time(duration) else "NETA",
                                 playing = mine && NetaPlayer.isPlaying,
                                 active = mine && ready,
                                 position = { NetaPlayer.position() },

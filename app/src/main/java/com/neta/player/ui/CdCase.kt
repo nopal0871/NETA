@@ -3,6 +3,7 @@ package com.neta.player.ui
 import android.graphics.Bitmap
 import android.graphics.Paint
 import android.graphics.Path
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -14,10 +15,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -44,6 +47,7 @@ import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.exp
 import kotlin.math.hypot
+import kotlin.math.sin
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -57,13 +61,14 @@ private class Scrub {
     var fling: Job? = null
 }
 
-// Dua warna paling menonjol dari cover, untuk pantulan cahaya di piringan.
+// Warna dari cover. Warna kedua hanya dipakai kalau memang menonjol di cover.
 private fun coverColors(image: ImageBitmap?): Pair<Color, Color> {
-    val fallback = Color(0xFF9FB4C8) to Color(0xFFC8B4C4)
-    val source = image?.asAndroidBitmap() ?: return fallback
-    val small = runCatching { Bitmap.createScaledBitmap(source, 24, 24, true) }.getOrNull() ?: return fallback
+    val gray = Color(0xFF9A9AA2) to Color(0xFF9A9AA2)
+    val source = image?.asAndroidBitmap() ?: return gray
+    val small = runCatching { Bitmap.createScaledBitmap(source, 24, 24, true) }.getOrNull() ?: return gray
     val weight = FloatArray(12)
     val hue = FloatArray(12)
+    val sat = FloatArray(12)
     val hsv = FloatArray(3)
     for (x in 0 until 24) for (y in 0 until 24) {
         android.graphics.Color.colorToHSV(small.getPixel(x, y), hsv)
@@ -72,13 +77,20 @@ private fun coverColors(image: ImageBitmap?): Pair<Color, Color> {
         val b = (hsv[0] / 30f).toInt().coerceIn(0, 11)
         weight[b] += w
         hue[b] += hsv[0] * w
+        sat[b] += hsv[1] * w
     }
     val order = (0 until 12).filter { weight[it] > 1f }.sortedByDescending { weight[it] }
-    if (order.isEmpty()) return fallback
-    fun colorOf(h: Float) = Color(android.graphics.Color.HSVToColor(floatArrayOf((h + 360f) % 360f, 0.75f, 0.95f)))
-    val first = hue[order[0]] / weight[order[0]]
-    val second = order.drop(1).firstOrNull { abs(it - order[0]) in 2..10 }
-    return colorOf(first) to colorOf(second?.let { hue[it] / weight[it] } ?: (first + 60f))
+    if (order.isEmpty()) return gray
+    fun colorOf(b: Int) = Color(
+        android.graphics.Color.HSVToColor(
+            floatArrayOf(hue[b] / weight[b], (sat[b] / weight[b]).coerceIn(0.25f, 0.8f), 0.9f)
+        )
+    )
+    val main = order[0]
+    val other = order.drop(1).firstOrNull {
+        abs(it - main) in 2..10 && weight[it] >= weight[main] * 0.35f
+    }
+    return colorOf(main) to colorOf(other ?: main)
 }
 
 // Kotak CD: cover di kiri, piringan di kanan yang bisa diputar jari untuk maju/mundur.
@@ -278,32 +290,51 @@ fun CdCase(
             )
         }
 
-        // Label merah.
+        // Label: artis, waktu berjalan, dan equalizer.
         Column(
-            Modifier.offset(u * 204f, u * 210f).width(u * 100f)
-                .background(Color(0xFFC62828)).padding(horizontal = u * 6f, vertical = u * 4f)
+            Modifier.offset(u * 198f, u * 210f).width(u * 106f)
+                .background(lerp(c1, Color.Black, 0.45f)).padding(horizontal = u * 6f, vertical = u * 4f)
         ) {
             Text(
                 track.artist.uppercase(),
                 style = TextStyle(color = Color.White, fontSize = sp(9f), fontWeight = FontWeight.Bold),
                 maxLines = 1, overflow = TextOverflow.Ellipsis
             )
-            Text(length, style = TextStyle(color = Color.White, fontSize = sp(8f)), maxLines = 1)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    length, Modifier.weight(1f),
+                    style = TextStyle(color = Color.White, fontSize = sp(9f)), maxLines = 1
+                )
+                Equalizer(playing, Modifier.size(u * 16f, u * 10f))
+            }
         }
 
-        // Stiker logo NETA, miring.
-        Column(
-            Modifier.offset(u * 228f, u * 10f).size(u * 78f, u * 54f).rotate(5f)
-                .background(Color.White, RoundedCornerShape(u * 10f))
-                .border(u * 2f, Color(0xFF111111), RoundedCornerShape(u * 10f))
-                .padding(u * 5f),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Image(
-                painterResource(R.drawable.logo_neta), "NETA",
-                Modifier.weight(1f).fillMaxWidth(), contentScale = ContentScale.Fit
-            )
-            Text("NETA", style = TextStyle(color = Color(0xFF0072C6), fontSize = sp(11f), fontWeight = FontWeight.Black))
+        // Logo NETA transparan, miring.
+        Image(
+            painterResource(R.drawable.logo_neta), "NETA",
+            Modifier.offset(u * 244f, u * 12f).size(u * 56f, u * 38f).rotate(5f).alpha(0.92f),
+            contentScale = ContentScale.Fit
+        )
+    }
+}
+
+@Composable
+private fun Equalizer(playing: Boolean, modifier: Modifier) {
+    val seconds = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(playing) {
+        if (!playing) return@LaunchedEffect
+        var last = withFrameNanos { it }
+        while (true) {
+            val t = withFrameNanos { it }
+            seconds.floatValue += (t - last) / 1e9f
+            last = t
+        }
+    }
+    Canvas(modifier) {
+        val bar = size.width / 7f
+        for (i in 0..3) {
+            val level = if (playing) 0.25f + 0.75f * abs(sin(seconds.floatValue * (4.2f + i * 1.3f) + i * 1.7f)) else 0.2f
+            drawRect(Color.White, Offset(i * 2f * bar, size.height * (1f - level)), Size(bar, size.height * level))
         }
     }
 }
