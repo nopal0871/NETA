@@ -39,7 +39,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
-private val STEPS = listOf(0.2f, 0.5f, 1f, 2f, 3f, 4f, 5f, 6f, 7f, 8f, 9f, 10f)
+private val STEPS = listOf(0.2f, 0.5f, 1f, 3f, 5f, 10f)
 private val WIDE = listOf(
     "lagu indonesia hits", "top hits global", "lagu viral", "pop 2000s", "lagu galau indonesia",
     "rock classics", "k-pop hits", "90s hits", "dangdut populer", "r&b hits"
@@ -57,10 +57,7 @@ private fun same(a: Track, b: Track): Boolean {
 private fun label(seconds: Float) = if (seconds < 1f) "${seconds}s" else "${seconds.toInt()}s"
 
 // Warna tiap tahap durasi pada bar.
-private val BAR = listOf(
-    0xFFFF3B30, 0xFFFF6B2C, 0xFFFF9500, 0xFFFFCC00, 0xFFB8E02A, 0xFF30D158,
-    0xFF00C7BE, 0xFF32ADE6, 0xFF0A84FF, 0xFF5E5CE6, 0xFFAF52DE, 0xFFFF2D92
-)
+private val BAR = listOf(0xFFFF3B30, 0xFFFF9500, 0xFFFFCC00, 0xFF30D158, 0xFF0A84FF, 0xFFAF52DE)
 
 // Warna api: 0 abu, 3 kuning, 10 jingga, 50 merah, lalu ganti tiap 100.
 private fun flame(streak: Int): Long = when {
