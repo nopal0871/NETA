@@ -268,6 +268,10 @@ fun NowPlayingScreen(onClose: () -> Unit) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val screenWidth = maxWidth
             val cardSize = screenWidth * 0.62f
+            val cd = com.neta.player.data.UiPrefs.coverStyle == 1
+            val caseWidth = screenWidth - 24.dp
+            val caseHeight = caseWidth * (264f / 314f)
+            val discHeld = remember { BooleanArray(1) }
 
             Box(Modifier.fillMaxSize().layerBackdrop(backdrop)) {
                 image?.let {
@@ -303,6 +307,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                                             counted = true
                                             touch++
                                         }
+                                        if (discHeld[0]) armed = false
                                         if (armed && dy > 120.dp.toPx() && dy > Math.abs(dx) * 2) {
                                             armed = false
                                             onClose()
@@ -335,13 +340,14 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                     visible = showLyrics, enter = slowIn, exit = slowOut
                 ) { titleRow(true) }
                 Box(
-                    Modifier.weight(1f).fillMaxWidth().pointerInput(com.neta.player.data.UiPrefs.skipSec, showLyrics) {
+                    Modifier.weight(1f).fillMaxWidth().pointerInput(com.neta.player.data.UiPrefs.skipSec, showLyrics, cd) {
                         if (!showLyrics) {
                             // 0 = di luar kartu, -1/1 = kartu samping, 2 = di dalam cover tengah.
                             fun zone(o: androidx.compose.ui.geometry.Offset): Int {
                                 val half = cardSize.toPx() / 2f
                                 val cx = size.width / 2f
                                 val cy = size.height / 2f
+                                if (cd) return if (kotlin.math.abs(o.y - cy) > caseHeight.toPx() / 2f) 0 else 2
                                 if (kotlin.math.abs(o.y - cy) > half) return 0
                                 return when {
                                     o.x < cx - half -> -1
@@ -395,16 +401,43 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                     LyricsView(lyrics, lyricsLoading, Modifier.fillMaxSize())
                 } else HorizontalPager(
                     state = pager,
-                    contentPadding = PaddingValues(horizontal = (screenWidth - cardSize) / 2),
-                    pageSpacing = (-cardSize * 0.18f),
-                    modifier = Modifier.fillMaxWidth().height(cardSize + 24.dp)
+                    contentPadding = PaddingValues(horizontal = if (cd) 12.dp else (screenWidth - cardSize) / 2),
+                    pageSpacing = if (cd) 12.dp else (-cardSize * 0.18f),
+                    modifier = Modifier.fillMaxWidth().height(if (cd) caseHeight else cardSize + 24.dp)
                 ) { page ->
                     val item = items.getOrNull(page)
                     if (item != null) {
                         val offset = (pager.currentPage - page) + pager.currentPageOffsetFraction
                         val away = offset.absoluteValue.coerceAtMost(1.5f)
                         val art = artworkOf(item)
-                        Box(
+                        val mine = item.videoId == track.videoId
+                        if (cd) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            CdCase(
+                                track = item,
+                                art = art,
+                                length = if (mine && duration > 0) time(duration) else "NETA",
+                                playing = mine && NetaPlayer.isPlaying,
+                                active = mine && ready,
+                                position = { NetaPlayer.position() },
+                                duration = if (mine) duration else 0L,
+                                onHold = { discHeld[0] = it },
+                                onScrub = { target, moved ->
+                                    if (NetaPlayer.current?.videoId == item.videoId && duration > 0) {
+                                        drag = (target.toFloat() / duration).coerceIn(0f, 1f)
+                                        val sec = moved / 1000
+                                        skipFlash.value = (if (sec < 0) "-" else "+") + kotlin.math.abs(sec) + " s"
+                                    }
+                                },
+                                onScrubEnd = { target ->
+                                    if (NetaPlayer.current?.videoId == item.videoId) {
+                                        position = target
+                                        NetaPlayer.seekTo(target)
+                                    }
+                                    drag = null
+                                    skipFlash.value = null
+                                }
+                            )
+                        } else Box(
                             Modifier
                                 .size(cardSize)
                                 .graphicsLayer {

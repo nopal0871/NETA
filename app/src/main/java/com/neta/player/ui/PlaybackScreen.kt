@@ -36,6 +36,11 @@ fun PlaybackScreen(onBack: () -> Unit) {
                 color = MaterialTheme.colorScheme.onBackground
             )
         }
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text("Now Playing style", style = MaterialTheme.typography.titleMedium)
+            AlignRow("Cover", UiPrefs.coverStyle == 0) { UiPrefs.chooseCoverStyle(0) }
+            AlignRow("CD", UiPrefs.coverStyle == 1) { UiPrefs.chooseCoverStyle(1) }
+        }
         SwitchRow(
             "Show best part",
             "A Best part button appears under the title and jumps to the most replayed moment of a song.",
