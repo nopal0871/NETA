@@ -121,7 +121,13 @@ internal fun StyledLyricsList(
         ) {
             itemsIndexed(entries) { index, entry ->
                 when (entry) {
-                    is Entry.Line -> line(entry, abs(index - active), clock, videoId, browsing)
+                    is Entry.Line -> Column {
+                        line(entry, abs(index - active), clock, videoId, browsing)
+                        // Gaya Reveal tidak boleh membocorkan baris yang belum dinyanyikan.
+                        if (com.neta.player.data.UiPrefs.lyricsStyle != 1 || index <= active || browsing) {
+                            Translated(entry.text, align, index == active)
+                        }
+                    }
                     is Entry.Gap -> GapItem(entry, index == active, clock, videoId, align)
                 }
             }

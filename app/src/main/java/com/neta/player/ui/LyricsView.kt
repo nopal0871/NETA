@@ -112,6 +112,13 @@ private fun lyricIndex(lyrics: Lyrics): Int {
 @Composable
 internal fun LyricsView(lyrics: Lyrics?, loading: Boolean, modifier: Modifier = Modifier) {
     var showSources by remember { mutableStateOf(false) }
+    var showTranslate by remember { mutableStateOf(false) }
+    val translate = com.neta.player.data.LyricTranslate
+    val context = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(Unit) { translate.init(context) }
+    LaunchedEffect(lyrics, translate.lang) {
+        translate.load(lyrics?.lines?.map { it.text } ?: emptyList(), translate.lang)
+    }
     var showCard by remember { mutableStateOf(false) }
     Box(modifier, contentAlignment = Alignment.Center) {
         when {
@@ -145,6 +152,29 @@ internal fun LyricsView(lyrics: Lyrics?, loading: Boolean, modifier: Modifier = 
             val song = NetaPlayer.current
             if (showCard && song != null) LyricCardSheet(song, lyrics) { showCard = false }
         }
+        if (lyrics != null && lyrics.lines.isNotEmpty()) {
+            Icon(
+                painterResource(R.drawable.ic_translate),
+                "Translate lyrics",
+                tint = if (translate.lang.isEmpty()) Color.White.copy(alpha = 0.7f) else Color(0xFF4FA3FF),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 24.dp, bottom = 88.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.Black.copy(alpha = 0.35f))
+                    .clickable { showTranslate = true }
+                    .padding(8.dp)
+                    .size(22.dp)
+            )
+        }
+        if (translate.note.isNotEmpty()) {
+            Text(
+                translate.note,
+                color = Color.White,
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.align(Alignment.TopStart).padding(start = 20.dp, top = 12.dp)
+            )
+        }
         Text(
             "Sources ▾",
             style = MaterialTheme.typography.labelMedium,
@@ -155,6 +185,7 @@ internal fun LyricsView(lyrics: Lyrics?, loading: Boolean, modifier: Modifier = 
                 .clickable { showSources = true }
         )
     }
+    if (showTranslate) TranslateDialog { showTranslate = false }
     if (showSources) LyricsSourcesDialog(lyrics?.source) { showSources = false }
 }
 
@@ -218,6 +249,7 @@ private fun PlainList(lyrics: Lyrics, align: Int) {
                         textAlign = textAlign,
                         modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
                     )
+                    Translated(line.text, align, true)
                 }
             }
         }
