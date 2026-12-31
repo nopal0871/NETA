@@ -134,7 +134,7 @@ internal fun LyricsView(lyrics: Lyrics?, loading: Boolean, modifier: Modifier = 
         }
         if (lyrics != null && lyrics.synced && lyrics.lines.isNotEmpty()) {
             NetaPlayer.current?.videoId?.let {
-                OffsetControl(it, Modifier.align(Alignment.BottomEnd).padding(end = 24.dp, bottom = 40.dp))
+                OffsetControl(it, Modifier.align(Alignment.BottomStart).padding(start = 24.dp, bottom = 40.dp))
             }
         }
         if (lyrics != null && lyrics.lines.isNotEmpty()) {
@@ -159,7 +159,7 @@ internal fun LyricsView(lyrics: Lyrics?, loading: Boolean, modifier: Modifier = 
                 tint = if (translate.lang.isEmpty()) Color.White.copy(alpha = 0.7f) else Color(0xFF4FA3FF),
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(end = 24.dp, bottom = 88.dp)
+                    .padding(end = 24.dp, bottom = 40.dp)
                     .clip(RoundedCornerShape(50))
                     .background(Color.Black.copy(alpha = 0.35f))
                     .clickable { showTranslate = true }
