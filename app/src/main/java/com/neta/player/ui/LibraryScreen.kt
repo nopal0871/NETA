@@ -152,6 +152,8 @@ private fun PlaylistDetail(playlist: Playlist, onBack: () -> Unit) {
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } }
         )
     }
+    var renaming by remember { mutableStateOf(false) }
+    if (renaming) RenamePlaylistDialog(playlist.id, playlist.name) { renaming = false }
     var receipt by remember { mutableStateOf(false) }
     if (receipt) ReceiptDialog(playlist.name, playlist.tracks) { receipt = false }
     val context = LocalContext.current
@@ -164,9 +166,10 @@ private fun PlaylistDetail(playlist: Playlist, onBack: () -> Unit) {
             }) { Text("Delete playlist") }
         }
         Text(
-            playlist.name,
+            "${playlist.name} \u270E",
             style = MaterialTheme.typography.headlineMedium,
-            color = MaterialTheme.colorScheme.onBackground
+            color = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.clickable { renaming = true }
         )
         Text("${playlist.tracks.size} songs", color = muted, modifier = Modifier.padding(bottom = 8.dp))
         Button(

@@ -116,6 +116,13 @@ object LibraryStore {
         YtSync.playlistsChanged()
     }
 
+    fun renamePlaylist(id: String, name: String) {
+        val clean = name.trim()
+        if (clean.isEmpty()) return
+        playlists = playlists.map { if (it.id == id) it.copy(name = clean) else it }
+        writePlaylists()
+    }
+
     fun deletePlaylist(id: String) {
         playlists = playlists.filter { it.id != id }
         writePlaylists()

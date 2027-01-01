@@ -473,6 +473,10 @@ private fun OpenBook(
     var moving by remember { mutableStateOf<Track?>(null) }
     var lending by remember { mutableStateOf(false) }
     if (lending) LendDialog(book.title, book.tracks) { lending = false }
+    var renamingList by remember { mutableStateOf(false) }
+    if (renamingList && book.playlistId != null) {
+        RenamePlaylistDialog(book.playlistId, book.title) { renamingList = false }
+    }
     var receipt by remember { mutableStateOf(false) }
     if (receipt) ReceiptDialog(book.title, book.tracks) { receipt = false }
     LaunchedEffect(Unit) { zoom.animateTo(1f, tween(320)) }
@@ -534,8 +538,10 @@ private fun OpenBook(
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    book.title, style = MaterialTheme.typography.titleLarge, color = Ink, fontWeight = FontWeight.Bold,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
+                    if (book.playlistId != null) "${book.title} \u270E" else book.title,
+                    style = MaterialTheme.typography.titleLarge, color = Ink, fontWeight = FontWeight.Bold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).clickable(enabled = book.playlistId != null) { renamingList = true }
                 )
                 TextButton(onClick = { receipt = true }, enabled = book.tracks.isNotEmpty()) { Text("Receipt", color = Ink) }
                 TextButton(onClick = { lending = true }, enabled = book.tracks.isNotEmpty()) { Text("Lend (QR)", color = Ink) }
