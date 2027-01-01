@@ -55,6 +55,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.neta.player.data.BookCovers
 import com.neta.player.data.Downloads
 import com.neta.player.data.LibraryStore
 import com.neta.player.data.LyricCard
@@ -65,6 +66,19 @@ import com.neta.player.data.Track
 import com.neta.player.playback.NetaPlayer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.coroutineScope
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.withContext
 
 private const val PER_VOLUME = 30
@@ -74,9 +88,9 @@ private class Book(
     val playlistId: String? = null, val offline: Boolean = false, val yearbook: Boolean = false
 )
 
-private val Paper = Color(0xFFF5ECD9)
-private val Ink = Color(0xFF3A2C20)
-private val Faded = Color(0xFF8A7560)
+private val Paper = Color(0xFFD6D5D0)
+private val Ink = Color(0xFF242424)
+private val Faded = Color(0xFF5C5C59)
 private val Ribbon = Color(0xFFC62F3A)
 
 // Jilid 1 berisi lagu paling lama, jadi isi jilid tidak bergeser saat ada like baru.
@@ -169,6 +183,25 @@ fun BookshelfScreen(onManage: (String) -> Unit, onList: () -> Unit) {
     var vinyl by remember { mutableStateOf(store.getBoolean("vinyl", true)) }
     var lamp by remember { mutableStateOf(store.getBoolean("lamp", true)) }
     var decorating by remember { mutableStateOf(false) }
+    var shelfName by remember { mutableStateOf(store.getString("title", "Library") ?: "Library") }
+    var renaming by remember { mutableStateOf(false) }
+    var shakeOn by remember { mutableStateOf(store.getBoolean("shake", true)) }
+    if (renaming) {
+        var draft by remember { mutableStateOf(shelfName) }
+        AlertDialog(
+            onDismissRequest = { renaming = false },
+            title = { Text("Shelf name") },
+            text = { OutlinedTextField(value = draft, onValueChange = { draft = it.take(30) }, singleLine = true) },
+            confirmButton = {
+                TextButton(onClick = {
+                    shelfName = draft.trim().ifEmpty { "Library" }
+                    store.edit().putString("title", shelfName).apply()
+                    renaming = false
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { renaming = false }) { Text("Cancel") } }
+        )
+    }
     if (decorating) {
         fun save(key: String, value: Boolean) = store.edit().putBoolean(key, value).apply()
         AlertDialog(
@@ -186,6 +219,7 @@ fun BookshelfScreen(onManage: (String) -> Unit, onList: () -> Unit) {
                     Choice("Plant", plant) { plant = it; save("plant", it) }
                     Choice("Vinyl record", vinyl) { vinyl = it; save("vinyl", it) }
                     Choice("Beat lamp", lamp) { lamp = it; save("lamp", it) }
+                    Choice("Shake to drop a book", shakeOn) { shakeOn = it; save("shake", it) }
                 }
             },
             confirmButton = { TextButton(onClick = { decorating = false }) { Text("Done") } }
@@ -217,6 +251,46 @@ fun BookshelfScreen(onManage: (String) -> Unit, onList: () -> Unit) {
     val open = books.firstOrNull { it.key == openKey }
     BackHandler(enabled = open != null) { openKey = null }
 
+    var falling by remember { mutableStateOf<String?>(null) }
+    var boxHeight by remember { mutableStateOf(0) }
+    val fallY = remember { Animatable(0f) }
+    val fallTurn = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    ShakeEffect(shakeOn && open == null && query.isBlank()) {
+        val book = books.filter { it.tracks.isNotEmpty() && it.key in places }.randomOrNull()
+        if (book != null && falling == null && held == null) {
+            val rect = places.getValue(book.key)
+            falling = book.key
+            scope.launch {
+                try {
+                    val density = view.resources.displayMetrics.density
+                    val top = rect.top - corner.y
+                    val floor = (boxHeight - 200 * density - (rect.height + rect.width) / 2).coerceAtLeast(top)
+                    val side = if (rect.center.x > view.width / 2) -1f else 1f
+                    fallY.snapTo(top)
+                    fallTurn.snapTo(0f)
+                    coroutineScope {
+                        launch { fallTurn.animateTo(90f * side, tween(700)) }
+                        fallY.animateTo(floor, tween(700, easing = FastOutLinearInEasing))
+                    }
+                    view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                    fallY.animateTo(floor - 34 * density, tween(150, easing = LinearOutSlowInEasing))
+                    fallY.animateTo(floor, tween(150, easing = FastOutLinearInEasing))
+                    delay(250)
+                    if (openKey == null) {
+                        origin = TransformOrigin(
+                            (rect.center.x / view.width.coerceAtLeast(1)).coerceIn(0f, 1f), 0.85f
+                        )
+                        focus = null
+                        openKey = book.key
+                    }
+                } finally {
+                    falling = null
+                }
+            }
+        }
+    }
+
     if (open != null) {
         OpenBook(
             open, spineColor(open), origin, focus ?: marks[open.key],
@@ -227,13 +301,16 @@ fun BookshelfScreen(onManage: (String) -> Unit, onList: () -> Unit) {
         return
     }
 
-    Box(Modifier.fillMaxSize().onGloballyPositioned { corner = it.boundsInRoot().topLeft }) {
+    Box(Modifier.fillMaxSize().onGloballyPositioned {
+        corner = it.boundsInRoot().topLeft
+        boxHeight = it.size.height
+    }) {
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "Library", style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.weight(1f).padding(vertical = 12.dp)
+                "$shelfName \u270E", style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).clickable { renaming = true }.padding(vertical = 12.dp)
             )
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -313,7 +390,7 @@ fun BookshelfScreen(onManage: (String) -> Unit, onList: () -> Unit) {
                             ) {
                                 rows[n].forEach { book ->
                                     Spine(
-                                        book, marks[book.key] != null, dustOf(book), held == book.key, places,
+                                        book, marks[book.key] != null, dustOf(book), held == book.key || falling == book.key, places,
                                         onHold = { held = book.key; finger = it },
                                         onDrag = { finger += it },
                                         onDrop = { drop() }
@@ -334,6 +411,23 @@ fun BookshelfScreen(onManage: (String) -> Unit, onList: () -> Unit) {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    // buku yang sedang jatuh
+    books.firstOrNull { it.key == falling }?.let { book ->
+        val color = spineColor(book)
+        val left = (places[book.key]?.left ?: corner.x) - corner.x
+        Box(
+            Modifier.graphicsLayer {
+                translationX = left
+                translationY = fallY.value
+                rotationZ = fallTurn.value
+            }.width(spineWidth(book)).height(spineHeight(book)).clip(RoundedCornerShape(5.dp)).background(color)
+        ) {
+            BookCovers.images[book.key]?.let {
+                androidx.compose.foundation.Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             }
         }
     }
@@ -369,6 +463,7 @@ private fun Spine(
     onHold: (Offset) -> Unit, onDrag: (Offset) -> Unit, onDrop: () -> Unit, onOpen: (Offset) -> Unit
 ) {
     val color = spineColor(book)
+    val photo = bookCover(book.key)
     var bounds by remember { mutableStateOf(Rect.Zero) }
     val tap by rememberUpdatedState(onOpen)
     val hold by rememberUpdatedState(onHold)
@@ -401,6 +496,7 @@ private fun Spine(
         val h = size.height
         val r = CornerRadius(5.dp.toPx())
         drawRoundRect(color, cornerRadius = r)
+        if (photo != null) coverCrop(photo, r)
         drawRoundRect(
             Brush.horizontalGradient(listOf(Color(0x55000000), Color(0x33FFFFFF), Color.Transparent, Color(0x66000000))),
             cornerRadius = r
@@ -445,6 +541,32 @@ private fun Spine(
     }
 }
 
+@Composable
+private fun bookCover(key: String): ImageBitmap? {
+    val context = LocalContext.current
+    LaunchedEffect(key) { BookCovers.load(context, key) }
+    return BookCovers.images[key]
+}
+
+// Foto dipotong di tengah mengikuti bentuk punggung buku, agak digelapkan agar judul terbaca.
+private fun DrawScope.coverCrop(photo: ImageBitmap, radius: CornerRadius) {
+    val shape = Path().apply {
+        addRoundRect(androidx.compose.ui.geometry.RoundRect(0f, 0f, size.width, size.height, radius))
+    }
+    val scale = maxOf(size.width / photo.width, size.height / photo.height)
+    val w = (size.width / scale).toInt().coerceIn(1, photo.width)
+    val h = (size.height / scale).toInt().coerceIn(1, photo.height)
+    clipPath(shape) {
+        drawImage(
+            photo,
+            srcOffset = IntOffset((photo.width - w) / 2, (photo.height - h) / 2),
+            srcSize = IntSize(w, h),
+            dstSize = IntSize(size.width.toInt(), size.height.toInt())
+        )
+        drawRect(Color(0x4D000000))
+    }
+}
+
 private fun DrawScope.dustLayer(amount: Float, seed: Int) {
     drawRect(Color(0xFFB9AD9B).copy(alpha = 0.42f * amount))
     val random = kotlin.random.Random(seed)
@@ -477,6 +599,26 @@ private fun OpenBook(
     if (renamingList && book.playlistId != null) {
         RenamePlaylistDialog(book.playlistId, book.title) { renamingList = false }
     }
+    val photo = bookCover(book.key)
+    val scope = rememberCoroutineScope()
+    var choosing by remember { mutableStateOf(false) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) scope.launch {
+            if (!BookCovers.save(context, book.key, uri)) {
+                android.widget.Toast.makeText(context, "Could not use that photo", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+    fun pickPhoto() = picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    if (choosing) AlertDialog(
+        onDismissRequest = { choosing = false },
+        title = { Text("Book cover") },
+        text = { Text("Change the photo or go back to the default cover?") },
+        confirmButton = { TextButton(onClick = { choosing = false; pickPhoto() }) { Text("Change photo") } },
+        dismissButton = {
+            TextButton(onClick = { choosing = false; BookCovers.remove(context, book.key) }) { Text("Remove") }
+        }
+    )
     var receipt by remember { mutableStateOf(false) }
     if (receipt) ReceiptDialog(book.title, book.tracks) { receipt = false }
     LaunchedEffect(Unit) { zoom.animateTo(1f, tween(320)) }
@@ -531,6 +673,7 @@ private fun OpenBook(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = onClose) { Text("‹ Shelf", color = Ink) }
                 Spacer(Modifier.weight(1f))
+                TextButton(onClick = { if (photo == null) pickPhoto() else choosing = true }) { Text("Cover", color = Ink) }
                 if (book.playlistId != null) {
                     TextButton(onClick = { onManage(book.playlistId) }) { Text("Manage", color = Ink) }
                 }
@@ -584,7 +727,16 @@ private fun OpenBook(
                                 rotationY = -off.coerceIn(-1f, 1f) * 55f
                                 transformOrigin = TransformOrigin(if (off > 0f) 1f else 0f, 0.5f)
                                 cameraDistance = 16f * density
-                            }.background(Paper)
+                            }.background(Paper).drawBehind {
+                                val gap = 50.dp.toPx()
+                                var y = gap
+                                while (y <= size.height) {
+                                    drawLine(Color(0x40000000), Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
+                                    y += gap
+                                }
+                                val x = 43.dp.toPx()
+                                drawLine(Color(0x66C62F3A), Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
+                            }
                         ) {
                             pages.getOrElse(page) { emptyList() }.forEachIndexed { i, track ->
                                 val active = track.videoId == playing?.videoId
@@ -652,6 +804,10 @@ private fun OpenBook(
                 }.clip(RoundedCornerShape(14.dp)).background(color),
                 contentAlignment = Alignment.Center
             ) {
+                if (photo != null) {
+                    androidx.compose.foundation.Image(photo, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    Box(Modifier.fillMaxSize().background(Color(0x59000000)))
+                }
                 Text(
                     book.title, color = Color.White, style = MaterialTheme.typography.headlineMedium,
                     textAlign = TextAlign.Center, modifier = Modifier.padding(24.dp)
