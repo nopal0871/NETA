@@ -14,7 +14,7 @@ object Commander {
     private val played = setOf("terbaru", "terakhir", "riwayat", "history")
     private val saved = setOf("download", "downloads", "unduhan", "offline")
 
-    private const val HELP = "Contoh perintah:\n\u2022 putar komang\n\u2022 susun 10 lagu santai\n\u2022 antrekan lagu favorit\n\u2022 buat playlist galau isi 15 lagu\n\u2022 skip, jeda, lanjut, acak, ulang"
+    private const val HELP = "Contoh perintah:\n\u2022 putar komang\n\u2022 susun 10 lagu santai\n\u2022 antrekan lagu favorit\n\u2022 buat playlist galau isi 15 lagu\n\u2022 buat antrean galau\n\u2022 timer 30 menit\n\u2022 lagi muter apa\n\u2022 ini lagu AI (blokir artisnya)\n\u2022 skip, jeda, lanjut, acak, ulang"
 
     private class Pick(val tracks: List<Track>, val broad: Boolean, val note: String = "")
 
@@ -32,7 +32,7 @@ object Commander {
     private suspend fun pick(context: Context, subject: String, want: Int): Pick {
         val online = online(context)
         fun usable(list: List<Track>) = list
-            .filter { !Dislikes.has(it.videoId) && (online || Downloads.isDownloaded(it.videoId)) }
+            .filter { !Dislikes.has(it.videoId) && !AiFilter.blocked(it) && (online || Downloads.isDownloaded(it.videoId)) }
             .distinctBy { it.videoId }
         val all = usable(
             LibraryStore.favorites + LibraryStore.history + LibraryStore.playlists.flatMap { it.tracks } + Downloads.tracks
@@ -102,7 +102,7 @@ object Commander {
                 if (tracks.isEmpty()) p.note.ifEmpty { "Gak ketemu lagunya." }
                 else {
                     start(context, tracks)
-                    listOf(p.note, "Memutar:\n" + list(tracks)).filter { it.isNotEmpty() }.joinToString("\n")
+                    listOf(p.note, listOf("Gas, muter:", "Siap, ini dia:", "Oke, dengerin nih:").random() + "\n" + list(tracks)).filter { it.isNotEmpty() }.joinToString("\n")
                 }
             }
             CommandParser.Action.QUEUE, CommandParser.Action.PLAY_NEXT -> {
@@ -116,7 +116,7 @@ object Commander {
                     if (current == null) start(context, tracks)
                     else if (next) tracks.asReversed().forEach { NetaPlayer.enqueue(it, true) }
                     else tracks.forEach { NetaPlayer.enqueue(it, false) }
-                    val title = if (next) "Diputar setelah ini:" else "Masuk antrean (${tracks.size}):"
+                    val title = if (next) "Diputar setelah ini:" else "Antrean udah gw susun (${tracks.size}):"
                     listOf(p.note, "$title\n" + list(tracks)).filter { it.isNotEmpty() }.joinToString("\n")
                 }
             }
@@ -164,7 +164,34 @@ object Commander {
                 when (NetaPlayer.repeatMode) { 1 -> "Ulang: semua."; 2 -> "Ulang: satu lagu."; else -> "Ulang: mati." }
             }
             CommandParser.Action.HELP -> HELP
-            CommandParser.Action.UNKNOWN -> "Belum paham.\n$HELP"
+            CommandParser.Action.UNKNOWN -> "Hmm, gw belum nangkep.\n$HELP"
+            CommandParser.Action.TIMER -> when {
+                subject == "cancel" -> { NetaPlayer.cancelSleep(); "Timer dibatalin." }
+                subject == "end" -> if (NetaPlayer.current == null) nothing else {
+                    NetaPlayer.sleepAtEndOfTrack()
+                    "Sip, musik mati habis lagu ini."
+                }
+                command.count == null -> "Mau berapa menit? Contoh: timer 30 menit."
+                else -> { NetaPlayer.sleepAfter(command.count); "Sip, musik mati ${command.count} menit lagi." }
+            }
+            CommandParser.Action.NOW -> NetaPlayer.current?.let { "Lagi muter ${it.title} - ${it.artist}" } ?: nothing
+            CommandParser.Action.LIKE -> NetaPlayer.current?.let {
+                if (!LibraryStore.isFavorite(it.videoId)) LibraryStore.toggleFavorite(it)
+                "${it.title} masuk favorit."
+            } ?: nothing
+            CommandParser.Action.BLOCK -> {
+                val current = NetaPlayer.current
+                val artist = subject.ifEmpty { current?.artist.orEmpty() }
+                if (artist.isEmpty()) nothing else {
+                    AiFilter.block(artist)
+                    if (current != null && current.artist.equals(artist, ignoreCase = true)) NetaPlayer.next()
+                    "Oke, $artist gw blokir. Batalin dengan: izinkan $artist"
+                }
+            }
+            CommandParser.Action.ALLOW -> if (subject.isEmpty()) "Artis siapa? Contoh: izinkan nama artis" else {
+                AiFilter.allow(subject)
+                "$subject boleh muncul lagi."
+            }
         }
     }
 }

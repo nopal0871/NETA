@@ -42,6 +42,11 @@ fun PlaybackScreen(onBack: () -> Unit) {
             AlignRow("CD", UiPrefs.coverStyle == 1) { UiPrefs.chooseCoverStyle(1) }
         }
         SwitchRow(
+            "Hide AI songs",
+            "Filters known AI artists from search, radio and recommendations. Not every AI song can be detected.",
+            UiPrefs.hideAi
+        ) { UiPrefs.chooseHideAi(it) }
+        SwitchRow(
             "Show best part",
             "A Best part button appears under the title and jumps to the most replayed moment of a song.",
             UiPrefs.showBestPart

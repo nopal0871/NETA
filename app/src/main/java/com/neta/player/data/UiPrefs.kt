@@ -49,6 +49,8 @@ object UiPrefs {
     // Tampilan cover di Now Playing: 0 = Cover, 1 = CD.
     var coverStyle by mutableStateOf(0)
         private set
+    var hideAi by mutableStateOf(true)
+        private set
     var skipIntroOutro by mutableStateOf(true)
         private set
     var headsetPause by mutableStateOf(true)
@@ -88,6 +90,7 @@ object UiPrefs {
         skipSec = p.getInt("skipSec", 10).coerceIn(5, 30)
         showQuality = p.getBoolean("showQuality", true)
         coverStyle = p.getInt("coverStyle", 0)
+        hideAi = p.getBoolean("hideAi", true)
         skipIntroOutro = p.getBoolean("skipIntroOutro", true)
         headsetPause = p.getBoolean("headsetPause", true)
         headsetResume = p.getBoolean("headsetResume", true)
@@ -184,6 +187,11 @@ object UiPrefs {
     fun chooseCoverStyle(value: Int) {
         coverStyle = value
         prefs?.edit()?.putInt("coverStyle", value)?.apply()
+    }
+
+    fun chooseHideAi(value: Boolean) {
+        hideAi = value
+        prefs?.edit()?.putBoolean("hideAi", value)?.apply()
     }
 
     fun chooseSkipIntroOutro(value: Boolean) {

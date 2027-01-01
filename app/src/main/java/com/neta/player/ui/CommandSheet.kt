@@ -136,7 +136,7 @@ private fun CommandSheet(onDismiss: () -> Unit) {
                 }
             }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("putar lagu", "susun 10 lagu santai", "buat playlist galau", "skip").forEach { example ->
+                listOf("putar lagu", "buat antrean santai", "timer 30 menit", "lagi muter apa", "ini lagu AI", "buat playlist galau").forEach { example ->
                     SuggestionChip(onClick = { send(example) }, label = { Text(example) })
                 }
             }

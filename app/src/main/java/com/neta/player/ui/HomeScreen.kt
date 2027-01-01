@@ -149,7 +149,7 @@ fun HomeScreen() {
     }
 
     val forYou = HomeState.forYou
-    val discover = Discover.shelves
+    val discover = Discover.shelves.map { shelf -> shelf.first to shelf.second.filterNot { com.neta.player.data.AiFilter.blocked(it) } }
     val quick = (recent + favorites + discover.flatMap { it.second }).distinctBy { it.videoId }.take(12)
 
     // Nuansa: warna dominan dari cover lagu yang terakhir diputar.

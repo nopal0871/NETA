@@ -48,7 +48,7 @@ fun searchSongs(query: String, videos: Boolean = false): List<Track> {
 
         val rows = mutableListOf<JSONObject>()
         collect(JSONObject(text), rows)
-        return rows.mapNotNull(::toTrack).distinctBy { it.videoId }.map { it.copy(isVideo = videos) }
+        return rows.mapNotNull(::toTrack).filterNot { AiFilter.blocked(it) }.distinctBy { it.videoId }.map { it.copy(isVideo = videos) }
     } finally {
         connection.disconnect()
     }

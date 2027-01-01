@@ -315,6 +315,7 @@ object NetaPlayer {
         Eq.init(context.applicationContext)
         created.setAudioAttributes(musicAttributes, focus)
         com.neta.player.data.UiPrefs.init(context)
+        com.neta.player.data.AiFilter.init(context)
         com.neta.player.data.SkipMemory.init(context)
         watchHeadset(context.applicationContext)
         created.setHandleAudioBecomingNoisy(com.neta.player.data.UiPrefs.headsetPause)

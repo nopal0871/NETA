@@ -2,13 +2,13 @@ package com.neta.player.data
 
 // Memahami perintah bahasa Indonesia/Inggris sederhana. Tanpa model, tanpa internet.
 object CommandParser {
-    enum class Action { PLAY, QUEUE, PLAY_NEXT, PLAYLIST, SKIP, PREVIOUS, PAUSE, RESUME, SHUFFLE, REPEAT, HELP, UNKNOWN }
+    enum class Action { PLAY, QUEUE, PLAY_NEXT, PLAYLIST, SKIP, PREVIOUS, PAUSE, RESUME, SHUFFLE, REPEAT, TIMER, NOW, LIKE, BLOCK, ALLOW, HELP, UNKNOWN }
 
     data class Command(val action: Action, val subject: String = "", val count: Int? = null)
 
     private val polite = setOf("tolong", "dong", "donk", "deh", "cik", "bang", "coba", "ya", "yah", "aja", "please", "gw", "gue", "aku", "saya", "mau", "pengen", "neta")
     private val play = setOf("putar", "puter", "putarin", "puterin", "putarkan", "setel", "stel", "setelin", "mainkan", "mainin", "play", "dengerin", "nyalain")
-    private val queue = setOf("antre", "antri", "antrekan", "antrikan", "antrein", "antriin", "antrean", "antrian", "queue", "susun", "susunin", "susunkan", "tambah", "tambahin", "tambahkan")
+    private val queue = setOf("antre", "antri", "antrekan", "antrikan", "antrein", "antriin", "antrean", "antrian", "queue", "susun", "susunin", "susunkan", "tambah", "tambahin", "tambahkan", "masukin", "masukkan")
     private val make = setOf("buat", "bikin", "buatin", "buatkan", "bikinin", "bikinkan", "create")
     private val controls = mapOf(
         Action.PAUSE to setOf("jeda", "pause", "stop", "berhenti", "matiin"),
@@ -42,12 +42,54 @@ object CommandParser {
     private fun isVerb(word: String, set: Set<String>) =
         word in set || (word.length >= 5 && set.any { it.length >= 5 && it[0] == word[0] && near(word, it) })
 
+    private val lead = setOf("bisa", "bisakah", "kamu", "lu", "lo", "minta", "bantu", "bantuin")
+    private val lineWords = setOf("antrean", "antrian", "antre", "antri", "queue")
+
+    // "1 jam 30 menit", "setengah jam", "30m" -> menit.
+    private fun minutes(line: String): Int? {
+        var total = 0
+        if ("setengah jam" in line) total += 30
+        else if (Regex("\\b(sejam|satu jam)\\b").containsMatchIn(line)) total += 60
+        Regex("(\\d{1,2}) ?jam").find(line)?.let { total += it.groupValues[1].toInt() * 60 }
+        Regex("(\\d{1,3}) ?(menit|mnt|min|m)\\b").find(line)?.let { total += it.groupValues[1].toInt() }
+        return if (total > 0) total.coerceAtMost(720) else null
+    }
+
+    private fun timer(all: List<String>): Command? {
+        val line = all.joinToString(" ")
+        val named = "timer" in all || "sleep" in all
+        val starts = all.first() in play || all.first() in queue
+        if (starts && "timer" !in all) return null
+        var amount = minutes(line)
+        val atEnd = Regex("(lagu ini|lagunya) (habis|abis|selesai)|(setelah|sehabis|habis|abis|selesai|akhir) lagu").containsMatchIn(line)
+        val stops = all.any { it in setOf("matiin", "matikan", "mati", "stop", "berhenti", "jeda", "pause") }
+        val sleeps = "tidur" in all && amount != null && "playlist" !in all && all.none { it in lineWords }
+        if (!named && !sleeps && !(stops && (amount != null || atEnd))) return null
+        if (amount == null && named) amount = Regex("\\b(\\d{1,3})\\b").find(line)?.value?.toInt()?.coerceIn(1, 720)
+        val cancel = named && amount == null && !atEnd &&
+            all.any { it in setOf("batal", "batalin", "batalkan", "matikan", "matiin", "hapus", "stop", "off", "cancel") }
+        return Command(Action.TIMER, if (cancel) "cancel" else if (atEnd) "end" else "", amount)
+    }
+
+    private fun extra(all: List<String>): Command? {
+        val line = all.joinToString(" ")
+        if (Regex("^(lagi (muter|putar) apa|(ini )?lagu apa( ini)?|judulnya apa|apa judulnya)$").matches(line)) return Command(Action.NOW)
+        if (Regex("^(like|suka|favoritkan|favoritin|simpan)( lagu)?( ini)?$|^(gw |aku )?suka (lagu )?ini$").matches(line)) return Command(Action.LIKE)
+        if (Regex("^(ini )?(lagu )?ai$|^(ini )?lagu ai$").matches(line)) return Command(Action.BLOCK)
+        val target = all.drop(1).filter { it !in setOf("artis", "artisnya", "ini", "penyanyi", "lagu") }.joinToString(" ")
+        if (all.first() in setOf("blokir", "block")) return Command(Action.BLOCK, target)
+        if (all.first() in setOf("izinkan", "izinin", "unblock")) return Command(Action.ALLOW, target)
+        return timer(all)
+    }
+
     fun parse(input: String): Command {
         val all = words(input).toMutableList()
         while (all.isNotEmpty() && all.first() in polite) all.removeAt(0)
         while (all.isNotEmpty() && all.last() in polite) all.removeAt(all.size - 1)
         if (all.isEmpty()) return Command(Action.UNKNOWN)
         if (all.joinToString(" ") in setOf("help", "bantuan", "bisa apa", "kamu bisa apa", "lu bisa apa")) return Command(Action.HELP)
+        while (all.size > 1 && (all.first() in lead || all.first() in polite)) all.removeAt(0)
+        extra(all)?.let { return it }
 
         // Kontrol pemutar: hanya bila tidak ada kata lain di luar pengisi.
         val core = all.filter { it !in filler && it !in polite }
@@ -69,16 +111,23 @@ object CommandParser {
         }
         val list = text.split(" ").filter { it.isNotEmpty() }.toMutableList()
         val first = list.firstOrNull().orEmpty()
+        // "buat antrean santai", "antrean galau", "tambah X ke antrean".
+        val line = list.any { it in lineWords } && (first in lineWords || isVerb(first, make) || isVerb(first, queue))
         var action = when {
             "playlist" in list && list.any { isVerb(it, make) } -> Action.PLAYLIST
+            line -> Action.QUEUE
             isVerb(first, play) -> Action.PLAY
-            isVerb(first, queue) -> Action.QUEUE
+            isVerb(first, queue) || isVerb(first, make) -> Action.QUEUE
             else -> Action.UNKNOWN
         }
         if (action == Action.UNKNOWN) return Command(action)
         if (action == Action.PLAYLIST) {
             list.removeAll { isVerb(it, make) }
             list.remove("playlist")
+        } else if (line) {
+            list.removeAll { it in lineWords }
+            if (list.isNotEmpty() && (isVerb(list[0], make) || isVerb(list[0], queue))) list.removeAt(0)
+            while (list.isNotEmpty() && list.last() in setOf("ke", "di", "dalam")) list.removeAt(list.size - 1)
         } else list.removeAt(0)
 
         var subject = list.joinToString(" ")

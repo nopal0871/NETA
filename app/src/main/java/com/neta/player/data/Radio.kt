@@ -37,7 +37,7 @@ fun radioFor(videoId: String): List<Track> {
 
         val tracks = mutableListOf<Track>()
         walk(JSONObject(text), tracks)
-        return tracks.distinctBy { it.videoId }
+        return tracks.filter { it.videoId == videoId || !AiFilter.blocked(it) }.distinctBy { it.videoId }
     } finally {
         connection.disconnect()
     }
