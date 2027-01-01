@@ -104,6 +104,14 @@ object BookCode {
         )
     }.getOrNull()
 
+    // Barcode garis (Code 128): hanya ID satu lagu.
+    private const val BAR = "NP:"
+
+    fun encodeBar(track: Track): String? = if (videoId.matches(track.videoId)) BAR + track.videoId else null
+
+    fun decodeBar(text: String): String? =
+        text.takeIf { it.startsWith(BAR) }?.removePrefix(BAR)?.takeIf { videoId.matches(it) }
+
     fun qr(text: String): Bitmap {
         val matrix = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 0, 0, mapOf(EncodeHintType.MARGIN to 3))
         val w = matrix.width

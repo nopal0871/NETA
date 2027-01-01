@@ -55,8 +55,14 @@ internal fun SongScanButtons() {
 
     fun play(text: String?) {
         val track = text?.let { BookCode.decodeSong(it) }
-        if (track != null) NetaPlayer.select(context, track)
-        else Toast.makeText(context, "No NETA song code found", Toast.LENGTH_SHORT).show()
+        val bar = text?.let { BookCode.decodeBar(it) }
+        when {
+            track != null -> NetaPlayer.select(context, track)
+            bar != null -> com.neta.player.data.LinkOpen.open(context, "https://youtu.be/$bar")
+            text?.let { BookCode.decode(it) } != null ->
+                Toast.makeText(context, "Playlist code: use Scan on the Library shelf", Toast.LENGTH_LONG).show()
+            else -> Toast.makeText(context, "No NETA song code found", Toast.LENGTH_SHORT).show()
+        }
     }
     val camera = rememberLauncherForActivityResult(ScanContract()) { result ->
         if (result.contents != null) play(result.contents)
@@ -72,11 +78,11 @@ internal fun SongScanButtons() {
     Row {
         TextButton(onClick = {
             camera.launch(
-                ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE, ScanOptions.CODE_128)
                     .setPrompt("Point at a NETA song code")
                     .setBeepEnabled(false).setOrientationLocked(false)
             )
-        }) { Text("Scan QR") }
-        TextButton(onClick = { gallery.launch("image/*") }) { Text("QR from image") }
+        }) { Text("Scan code") }
+        TextButton(onClick = { gallery.launch("image/*") }) { Text("Code from image") }
     }
 }

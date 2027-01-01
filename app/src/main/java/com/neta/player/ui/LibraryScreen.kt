@@ -152,6 +152,8 @@ private fun PlaylistDetail(playlist: Playlist, onBack: () -> Unit) {
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } }
         )
     }
+    var receipt by remember { mutableStateOf(false) }
+    if (receipt) ReceiptDialog(playlist.name, playlist.tracks) { receipt = false }
     val context = LocalContext.current
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
@@ -171,6 +173,7 @@ private fun PlaylistDetail(playlist: Playlist, onBack: () -> Unit) {
             onClick = { NetaPlayer.playAll(context, playlist.tracks) },
             enabled = playlist.tracks.isNotEmpty()
         ) { Text("Play all") }
+        TextButton(onClick = { receipt = true }, enabled = playlist.tracks.isNotEmpty()) { Text("Receipt poster") }
         if (playlist.tracks.isEmpty()) {
             Text(
                 "Use ··· in Now Playing → Add to playlist",

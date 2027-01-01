@@ -473,6 +473,8 @@ private fun OpenBook(
     var moving by remember { mutableStateOf<Track?>(null) }
     var lending by remember { mutableStateOf(false) }
     if (lending) LendDialog(book.title, book.tracks) { lending = false }
+    var receipt by remember { mutableStateOf(false) }
+    if (receipt) ReceiptDialog(book.title, book.tracks) { receipt = false }
     LaunchedEffect(Unit) { zoom.animateTo(1f, tween(320)) }
     LaunchedEffect(clean) {
         if (clean) {
@@ -535,6 +537,7 @@ private fun OpenBook(
                     book.title, style = MaterialTheme.typography.titleLarge, color = Ink, fontWeight = FontWeight.Bold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
                 )
+                TextButton(onClick = { receipt = true }, enabled = book.tracks.isNotEmpty()) { Text("Receipt", color = Ink) }
                 TextButton(onClick = { lending = true }, enabled = book.tracks.isNotEmpty()) { Text("Lend (QR)", color = Ink) }
             }
             if (shown != null) {
