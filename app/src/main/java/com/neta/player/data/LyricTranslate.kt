@@ -46,24 +46,46 @@ object LyricTranslate {
                 if (result.isNullOrEmpty() || result.equals(text, true)) null else text to result
             }.toMap()
         } catch (e: java.io.IOException) {
-            note = "Translation failed. Check your connection."
+            note = "Translation failed: ${e.message ?: e.javaClass.simpleName}"
         } catch (e: org.json.JSONException) {
             note = "Translation is not available right now."
         }
     }
 
+    private const val AGENT =
+        "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36"
+
+    // Alamat utama; kalau ditolak, coba alamat cadangan.
     private fun request(text: String, to: String): String {
-        val link = URL("https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&dt=t&tl=$to")
-        val http = link.openConnection() as HttpURLConnection
+        val q = "q=" + URLEncoder.encode(text, "UTF-8")
+        val main = runCatching {
+            val body = fetch("https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&dt=t&tl=$to", q)
+            val parts = JSONArray(body).getJSONArray(0)
+            (0 until parts.length()).joinToString("") { parts.getJSONArray(it).getString(0) }
+        }
+        main.getOrNull()?.let { return it }
+        return runCatching {
+            val root = JSONArray(fetch("https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=auto&tl=$to&$q", null))
+            val first = root.get(0)
+            if (first is JSONArray) first.getString(0) else first.toString()
+        }.getOrElse { throw main.exceptionOrNull() ?: it }
+    }
+
+    private fun fetch(address: String, form: String?): String {
+        val http = URL(address).openConnection() as HttpURLConnection
         try {
-            http.requestMethod = "POST"
             http.connectTimeout = 10_000
             http.readTimeout = 10_000
-            http.doOutput = true
-            http.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
-            http.outputStream.use { it.write(("q=" + URLEncoder.encode(text, "UTF-8")).toByteArray()) }
-            val parts = JSONArray(http.inputStream.bufferedReader().use { it.readText() }).getJSONArray(0)
-            return (0 until parts.length()).joinToString("") { parts.getJSONArray(it).getString(0) }
+            http.setRequestProperty("User-Agent", AGENT)
+            if (form != null) {
+                http.requestMethod = "POST"
+                http.doOutput = true
+                http.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+                http.outputStream.use { it.write(form.toByteArray()) }
+            }
+            val code = http.responseCode
+            if (code != 200) throw java.io.IOException("HTTP $code")
+            return http.inputStream.bufferedReader().use { it.readText() }
         } finally {
             http.disconnect()
         }
