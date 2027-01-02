@@ -90,6 +90,9 @@ fun ProfileScreen() {
             Item("Appearance", com.neta.player.data.UiPrefs.summary()) {
                 showSettings = true
             }
+            Item("Home video", if (com.neta.player.data.UiPrefs.showHero) "On: 16:9 photo or video on Home" else "Off") {
+                com.neta.player.data.UiPrefs.chooseShowHero(!com.neta.player.data.UiPrefs.showHero)
+            }
             Item("Audio quality", com.neta.player.data.UiPrefs.qualitySummary()) {
                 showAudio = true
             }

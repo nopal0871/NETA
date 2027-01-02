@@ -148,44 +148,24 @@ fun NetaApp() {
                 enter = enter, exit = exit,
                 modifier = Modifier.align(Alignment.BottomCenter)
             ) {
-                Row(
+                GlassNavBar(
+                    backdrop = backdrop,
+                    count = NetaTab.entries.size,
+                    selected = selected.ordinal,
+                    blurDp = navBlur,
+                    dim = navDim,
+                    onSelect = { selected = NetaTab.entries[it] },
                     modifier = Modifier
                         .navigationBarsPadding()
                         .padding(horizontal = 20.dp, vertical = 12.dp)
                         .fillMaxWidth()
-                        .brutal(barShape)
-                        .drawBackdrop(
-                            backdrop = backdrop,
-                            shape = { barShape },
-                            effects = {
-                                if (navBlur > 0f) {
-                                    vibrancy()
-                                    blur(navBlur.dp.toPx())
-                                }
-                                lens(16.dp.toPx(), 32.dp.toPx())
-                            },
-                            onDrawSurface = {
-                                drawRect(colors.surface.copy(alpha = navDim))
-                            }
-                        )
-                        .padding(6.dp)
-                ) {
-                    NetaTab.entries.forEach { tab ->
-                        val active = selected == tab
-                        val brutal = com.neta.player.ui.theme.LocalBrutal.current
-                        val tint = if (active) (if (brutal) colors.onPrimary else colors.onSurface) else colors.onSurfaceVariant
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(30.dp))
-                                .background(if (active) (if (brutal) colors.primary else colors.onSurface.copy(alpha = 0.12f)) else Color.Transparent)
-                                .selectable(selected = active, role = Role.Tab) { selected = tab }
-                                .padding(vertical = 8.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Icon(painterResource(tab.icon), contentDescription = null, tint = tint)
-                            Text(tab.label, color = tint, style = MaterialTheme.typography.labelSmall)
-                        }
+                ) { index, lit ->
+                    val tab = NetaTab.entries[index]
+                    val brutal = com.neta.player.ui.theme.LocalBrutal.current
+                    val tint = if (lit) (if (brutal) colors.onPrimary else colors.onSurface) else colors.onSurfaceVariant
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(painterResource(tab.icon), contentDescription = null, tint = tint)
+                        Text(tab.label, color = tint, style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }
