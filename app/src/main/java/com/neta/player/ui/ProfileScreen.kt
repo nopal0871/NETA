@@ -33,6 +33,7 @@ fun ProfileScreen() {
     var showLogin by rememberSaveable { mutableStateOf(false) }
     var showLogout by rememberSaveable { mutableStateOf(false) }
     var showEq by rememberSaveable { mutableStateOf(false) }
+    var showStats by rememberSaveable { mutableStateOf(false) }
     var showPhoto by rememberSaveable { mutableStateOf(false) }
     if (showPhoto) PhotoSongScreen { showPhoto = false }
     var showArena by rememberSaveable { mutableStateOf(false) }
@@ -48,6 +49,7 @@ fun ProfileScreen() {
     BackHandler(enabled = showPlayback) { showPlayback = false }
     BackHandler(enabled = showLogin) { showLogin = false }
     BackHandler(enabled = showEq) { showEq = false }
+    BackHandler(enabled = showStats) { showStats = false }
 
     if (showLogout) {
         androidx.compose.material3.AlertDialog(
@@ -76,12 +78,15 @@ fun ProfileScreen() {
         PlaybackScreen(onBack = { showPlayback = false })
     } else if (showEq) {
         EqualizerScreen(onBack = { showEq = false })
+    } else if (showStats) {
+        StatsScreen(onBack = { showStats = false })
     } else if (showLogin) {
         YtLoginScreen(onClose = { showLogin = false })
     } else if (showCrossfade) {
         CrossfadeScreen(onBack = { showCrossfade = false })
     } else {
         Page("Profile") {
+            Item("Monthly stats", "Top songs, artists and listening time") { showStats = true }
             Item("Appearance", com.neta.player.data.UiPrefs.summary()) {
                 showSettings = true
             }

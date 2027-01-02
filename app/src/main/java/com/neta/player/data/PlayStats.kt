@@ -11,6 +11,11 @@ import com.neta.player.playback.NetaPlayer
 import java.util.Calendar
 import org.json.JSONObject
 
+data class MonthStats(
+    val plays: Int, val seconds: Long, val unique: Int,
+    val songs: List<Pair<Track, Int>>, val artists: List<Pair<String, Int>>
+)
+
 // Hitungan putar per tahun (untuk buku tahunan) dan waktu terakhir diputar (untuk debu).
 object PlayStats {
     private const val COUNT_AFTER = 30_000L
@@ -28,10 +33,62 @@ object PlayStats {
     private var since = 0L
     private var books: Pair<String, List<Pair<Int, List<Track>>>>? = null
 
+    // Tiap 15 detik, kalau musik sedang jalan, tambah waktu dengar bulan ini.
+    private val tick = object : Runnable {
+        override fun run() {
+            if (NetaPlayer.isPlaying) prefs?.let {
+                val key = "t:" + monthKey(System.currentTimeMillis())
+                it.edit().putLong(key, it.getLong(key, 0L) + 15).apply()
+            }
+            handler.postDelayed(this, 15_000L)
+        }
+    }
+
+    private fun monthKey(time: Long): String {
+        val c = Calendar.getInstance().apply { timeInMillis = time }
+        return "%d-%02d".format(java.util.Locale.US, c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1)
+    }
+
+    // Bulan yang punya data, terbaru dulu; bulan ini selalu ada.
+    fun months(): List<String> {
+        val saved = prefs?.all?.keys.orEmpty().filter { it.startsWith("m:") }.map { it.removePrefix("m:") }
+        return (saved + monthKey(System.currentTimeMillis())).distinct().sortedDescending()
+    }
+
+    fun month(key: String): MonthStats {
+        val store = prefs ?: return MonthStats(0, 0, 0, emptyList(), emptyList())
+        val all = runCatching { JSONObject(store.getString("m:$key", "{}")!!) }.getOrDefault(JSONObject())
+        val songs = all.keys().asSequence().map { id ->
+            val o = all.getJSONObject(id)
+            Track(
+                videoId = id, title = o.optString("title"), artist = o.optString("artist"),
+                duration = o.optString("duration"), thumbnailUrl = o.optString("thumb").ifBlank { null },
+                isVideo = o.optBoolean("video")
+            ) to o.optInt("n")
+        }.toList().sortedByDescending { it.second }
+        val artists = songs.groupBy { it.first.artist }
+            .map { (name, list) -> name to list.sumOf { it.second } }
+            .filter { it.first.isNotBlank() }
+            .sortedByDescending { it.second }
+        return MonthStats(songs.sumOf { it.second }, store.getLong("t:$key", 0L), songs.size, songs.take(10), artists.take(5))
+    }
+
+    private fun count(store: SharedPreferences, key: String, track: Track) {
+        val all = runCatching { JSONObject(store.getString(key, "{}")!!) }.getOrDefault(JSONObject())
+        val item = all.optJSONObject(track.videoId) ?: JSONObject()
+            .put("title", track.title).put("artist", track.artist)
+            .put("duration", track.duration).put("thumb", track.thumbnailUrl ?: "")
+            .put("video", track.isVideo)
+        item.put("n", item.optInt("n") + 1)
+        all.put(track.videoId, item)
+        store.edit().putString(key, all.toString()).apply()
+    }
+
     fun init(context: Context) {
         if (prefs != null) return
         val store = context.applicationContext.getSharedPreferences("stats", Context.MODE_PRIVATE)
         prefs = store
+        handler.postDelayed(tick, 15_000L)
         since = store.getLong("since", 0L)
         if (since == 0L) {
             since = System.currentTimeMillis()
@@ -63,16 +120,9 @@ object PlayStats {
     private fun add(track: Track, now: Long) {
         val store = prefs ?: return
         last[track.videoId] = now
-        val key = "y:" + year(now)
-        val all = runCatching { JSONObject(store.getString(key, "{}")!!) }.getOrDefault(JSONObject())
-        val item = all.optJSONObject(track.videoId) ?: JSONObject()
-            .put("title", track.title).put("artist", track.artist)
-            .put("duration", track.duration).put("thumb", track.thumbnailUrl ?: "")
-            .put("video", track.isVideo)
-        item.put("n", item.optInt("n") + 1)
-        all.put(track.videoId, item)
-        store.edit().putString(key, all.toString())
-            .putString("last", JSONObject(last as Map<*, *>).toString()).apply()
+        count(store, "y:" + year(now), track)
+        count(store, "m:" + monthKey(now), track)
+        store.edit().putString("last", JSONObject(last as Map<*, *>).toString()).apply()
         version++
     }
 
